@@ -10,7 +10,7 @@ Installable PWA, used on a phone (reference device: iPhone 16, 6.1", 393 × 852 
 
 ## Stack
 
-Delegated: Vite + TypeScript PWA, no UI framework, in `app/` (`src/` holds the TA lab material). The PWA runs on the phone and is UI only in Phase 2: all inputs are simulated by a keyboard map and dev panel. Sensing later moves to a Python engine on a laptop, following the TA labs (Bluetooth scan, threads, sockets, MediaPipe), which pushes JSON events to the phone over a WebSocket on the same Wi-Fi. The simulator and the engine emit the same event contract, so the UI does not change when the engine arrives. PWA chosen over Flutter: one flow of nine screens, demo by URL, and Flutter would need the same socket.
+Delegated, two parts. **The PWA** (Vite + TypeScript, no UI framework, in `app/`) runs on the phone: it shows the screens, plays the voice, and streams the front camera as small JPEG frames. **The engine** (Python 3.11, in `engine/`) runs on a laptop and does the sensing, following the TA labs: a socket hub with threads (`hub.py`), Bluetooth login (`bluetooth_id.py`, Bleak), and MediaPipe pose and hand tracking plus DollarPy movement classification (`pose.py`). The Vite dev server bridges the two over a TCP socket and a WebSocket, using one JSON event contract shared with the Mac remote. iOS only gives web pages the camera over HTTPS, so the dev server uses a self-signed certificate. Spoken lines are pre-recorded clips because iOS mutes browser speech. PWA chosen over Flutter: one flow of nine screens, demo by URL, and Flutter would need the same socket.
 
 ## Users
 
@@ -22,7 +22,7 @@ Job: finish a workout with good form and an accurate record, without touching th
 
 A phone app (Hands-Free Gym Tracker) that is propped up and never touched. It counts reps and checks form with the front camera, and is controlled by voice, hand gestures and body position. Success: accurate rep counts, actionable form corrections mid-set, and a saved per-set record, all with zero touches.
 
-Course context: CS484 Human Computer Interaction, Fall 2026 group project (Phase I complete: design, HCI principles, PACT, survey). Later phases compare voice vs gesture on speed and errors.
+Course context: CS484 Human Computer Interaction, Fall 2026 group project. Phase I (design, HCI principles, PACT, survey) is complete; Phase II (graded on a 10-mark rubric) adds the real sensing: MediaPipe and DollarPy, Bluetooth, sockets and context-aware content. Later phases compare voice vs gesture on speed and errors.
 
 ## Positioning
 
@@ -31,22 +31,23 @@ Fully touch-free operation designed around two reading distances (near ~1 m, far
 ## Operating Context
 
 - Shared, loud, brightly lit gym floor: music and dropped plates cause speech failures; windows can silhouette the user; mirrors and passers-by add extra bodies; needs about 2.5 m of clear floor. Home workouts are a secondary context.
-- Flow of one workout, nine screens: 00 Login (hands-free, by Bluetooth recognition of the user's phone), 01 Voice setup, 01b Not understood, 02 Pick exercise, 03 Step back, 03b Ready (countdown), 04 Live set, 05 Rest, 06 Set review.
+- Flow of one workout, nine screens: 00 Login (hands-free: the closest phone named "<Name>’s iPhone" in Bluetooth range, with swipe to choose between several), 01 Voice setup, 01b Not understood, 02 Pick exercise, 03 Step back, 03b Ready (countdown), 04 Live set, 05 Rest, 06 Set review.
 - Set loop (position, set, rest, review) repeats 10 to 20 times a session; sets last 30 to 60 s, rest 60 to 120 s. The set loop is where speed matters.
 - Near/far layout switches by body height in frame, with hysteresis (far beyond 1.8 m for 1 s, near within 1.4 m for 1 s).
 - Many gyms forbid filming other members: the replay stores the tracked skeleton, never video.
 
 ## Capabilities and Constraints
 
-- Inputs: voice answers (name, height, weight, exercise; near only); voice commands "yes", "no", "back", "pause", "skip", "done", "next set" (near and far); point-and-hold 2 s, swipe, thumbs up/down, open palm (near only); step in, step out, hold still (far only). The far layout never depends on hand gestures.
+- Inputs: voice answers (name, height, weight, exercise; near only); voice commands "yes", "no", "back", "pause", "skip", "done", "next set" (near and far); point-and-hold 2 s, swipe sideways to browse, thumbs up/down, open palm (near only); step in, step out, hold still (far only). The far layout never depends on hand gestures. **Real in Phase 2:** hands and body (camera → MediaPipe), distance, stillness, reps, form faults, movement classification, Bluetooth login. **Simulated in Phase 2:** voice recognition (keys on the Mac remote).
 - During a set hand gestures are ignored; only "pause", "skip", "done" are accepted.
+- Height and weight are set with a hands-free number picker: a hand cursor follows the palm, pointing it at the up or down box repeats the number (faster the longer you hold), thumbs up picks; it starts at a typical value, and spoken numbers arrive with real voice in a later phase.
 - Speech confidence: under 60% re-ask with a simpler prompt; 60 to 85% read the value back; after 3 misses offer a number picker operated by pointing.
-- Mic closes while the app speaks so it never transcribes itself. Corrections limited to one per rep, on screen at least 1.5 s. Thumbs up counts after a 500 ms hold. Dwell arms after 300 ms stillness; timings in seconds, not frames.
+- A voice command interrupts the app's speech and is acted on at once (barge-in); keeping the microphone from hearing the app is the speech engine's job. Corrections limited to one per rep, on screen at least 1.5 s. Thumbs up counts after a 500 ms hold. Dwell arms after 300 ms stillness; timings in seconds, not frames.
 - Tracks only the largest body. Leaving the frame pauses and keeps counted reps.
-- Exercise rules are joint-angle definitions (e.g. bicep curl rep: elbow from above 160° to below 40°).
-- Constraints: an hour of camera plus two models drains battery and heats the phone, lowering frame rate. Basement gyms have weak signal, so on-device recognition is preferred.
-- Login: the engine recognises a registered phone's Bluetooth MAC in range and loads that profile; the user confirms by voice or thumbs up. Simulated in Phase 2.
-- Open decisions: Bluetooth MAC randomisation on modern phones (pairing may be needed); hands-free launch on a PWA (Phase I assumed "Hey Siri, open Gym Tracker" on a native app); Arabic and mixed-language speech support (current design assumes English); browser support for on-device speech recognition.
+- Exercise rules are joint-angle definitions (e.g. a bicep curl rep: both elbows from above 150° to below 55° and back; one arm alone does not count). DollarPy classifies each rep as squat, curl or press from the paths of the wrists, hips and shoulders; reps of a different exercise than the selected one raise a "Wrong move" correction.
+- Constraints: the laptop and phone share Wi-Fi; camera frames (480 px, 12 fps) are processed on the laptop and dropped, never stored. A long session with the camera streaming drains the phone battery and warms it. iOS plays only media-element audio and gives web pages no haptics without a real touch, so feedback is recorded voice, a tick sound and an edge pulse.
+- Login: the engine scans Bluetooth LE; any phone named "<Name>’s iPhone" logs in as <Name>, closest first. macOS hides MAC addresses, so the device UUID is the ID. Android phones usually do not advertise a name over BLE and are not discoverable this way.
+- Open decisions: real speech recognition (voice is simulated in Phase 2); hands-free launch on a PWA (Phase I assumed "Hey Siri, open Gym Tracker" on a native app); Arabic and mixed-language speech (current design assumes English); real haptics on iPhone (needs a native wrapper, e.g. Capacitor).
 
 ## Brand Commitments
 

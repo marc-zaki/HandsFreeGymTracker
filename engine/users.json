@@ -1,0 +1,4 @@
+{
+  "_comment": "Optional. Anyone with a phone named \"<Name>’s iPhone\" logs in automatically; add a device here only to override the name it maps to.",
+  "Marc’s iPhone": { "name": "Marc" }
+}

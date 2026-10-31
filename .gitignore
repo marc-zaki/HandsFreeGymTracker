@@ -5,3 +5,7 @@ dist/
 app/public/voice/.tmp.aiff
 /.claude/
 /src/
+app/.cert/
+engine/models/
+__pycache__/
+engine/templates/

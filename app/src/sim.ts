@@ -1,9 +1,20 @@
 import { emit, type AppEvent } from './events'
+import { profile } from './profile'
 
 // Phase 2 has no sensors: keys and the panel stand in for the camera, mic and Bluetooth.
 // Open the app with ?remote on the Mac and every press is relayed to the phone through the
 // Vite dev server (see vite.config.ts), as if the user had spoken or gestured at the phone.
-const marc: AppEvent = { type: 'login:found', name: 'Marc', device: "Marc's iPhone", mac: 'A4:83:E7:2C:19:5B' }
+const marc: AppEvent = {
+  type: 'login:found',
+  name: 'Marc',
+  device: "Marc's iPhone",
+  mac: 'A4:83:E7:2C:19:5B',
+  // A second phone in range, to demo choosing between nearby people.
+  nearby: [
+    { name: 'Marc', device: "Marc's iPhone", mac: 'A4:83:E7:2C:19:5B', rssi: -42 },
+    { name: 'Andrawes', device: "Andrawes's iPhone", mac: 'F2:10:9C:44:0B:7E', rssi: -58 },
+  ],
+}
 
 const keys: [string, string, string, AppEvent][] = [
   ['Bluetooth', 'g', 'Phone found', marc],
@@ -23,6 +34,8 @@ const keys: [string, string, string, AppEvent][] = [
   ['Gesture', 'o', 'Open palm', { type: 'gesture', g: 'palm' }],
   ['Gesture', 'ArrowLeft', 'Swipe left', { type: 'gesture', g: 'swipeL' }],
   ['Gesture', 'ArrowRight', 'Swipe right', { type: 'gesture', g: 'swipeR' }],
+  ['Gesture', 'ArrowUp', 'Swipe up', { type: 'gesture', g: 'swipeU' }],
+  ['Gesture', 'ArrowDown', 'Swipe down', { type: 'gesture', g: 'swipeD' }],
   ['Gesture', 'h', 'Point and hold', { type: 'gesture', g: 'point' }],
   ['Body', '1', 'Stand at 1.0 m', { type: 'distance', m: 1 }],
   ['Body', '2', 'Stand at 2.0 m', { type: 'distance', m: 2 }],
@@ -35,7 +48,7 @@ const keys: [string, string, string, AppEvent][] = [
   ['Body', 'l', 'Leave the frame', { type: 'bodyLost' }],
 ]
 
-const keyLabel = (k: string) => ({ ' ': 'Space', ArrowLeft: '←', ArrowRight: '→' })[k] ?? k.toUpperCase()
+const keyLabel = (k: string) => ({ ' ': 'Space', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' })[k] ?? k.toUpperCase()
 
 const params = new URLSearchParams(location.search)
 export const isRemote = params.has('remote')
@@ -53,7 +66,8 @@ let screenId = ''
 export const reportScreen = (id: string) => {
   if (id !== screenId) phoneLog(`screen ${id}`)
   screenId = id
-  relay?.send('sim:screen', { id })
+  // The engine needs the screen and exercise too: it counts reps only on 04, for the chosen exercise.
+  relay?.send('sim:screen', { id, exercise: profile.exercise })
 }
 
 export const initSim = (screenNames: Record<string, string>) => {
@@ -136,21 +150,27 @@ export const initSim = (screenNames: Record<string, string>) => {
   }
 
   relay?.on('sim:event', (ev: AppEvent) => {
-    phoneLog(`got ${JSON.stringify(ev)}`)
+    if (ev.type !== 'hand') phoneLog(`got ${JSON.stringify(ev)}`) // the cursor would flood the log
     emit(ev)
   })
   window.addEventListener('error', (e) => phoneLog(`ERROR ${e.message} @ ${e.filename}:${e.lineno}`))
   window.addEventListener('unhandledrejection', (e) => phoneLog(`REJECTION ${String(e.reason)}`))
   phoneLog(`loaded ${navigator.userAgent}`)
   relay?.on('sim:back', back)
-  relay?.on('sim:hello', () => screenId && reportScreen(screenId))
-  // If the link to the Mac drops, say so on the phone; Vite reloads the page when it is back.
-  relay?.on('vite:ws:disconnect', () => document.body.classList.add('is-offline'))
-  relay?.on('vite:ws:connect', () => document.body.classList.remove('is-offline'))
+  // The remote says hello every 2 s. Until one arrives the phone shows it is not linked, so a
+  // blocked connection (usually an untrusted certificate on iOS) is visible on the phone itself.
+  let heard = 0
+  relay?.on('sim:hello', () => {
+    heard = Date.now()
+    document.body.classList.remove('is-offline')
+    if (screenId) reportScreen(screenId)
+  })
   const offline = document.createElement('p')
   offline.className = 'offline'
-  offline.textContent = 'Remote disconnected'
+  offline.textContent = 'Not linked to the Mac'
   document.body.append(offline)
+  document.body.classList.add('is-offline')
+  setInterval(() => document.body.classList.toggle('is-offline', Date.now() - heard > 5000), 1000)
 
   if (params.has('dev') || matchMedia('(min-width: 900px)').matches) document.body.classList.add('dev')
 

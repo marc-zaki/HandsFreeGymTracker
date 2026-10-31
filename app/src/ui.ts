@@ -90,6 +90,8 @@ const play = (srcs: string[], onEnd?: () => void) => {
 
 const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-|-$/g, '')
 const recorded = new Set(voiceLines.map(slug))
+// Lines recorded at run time by the engine (a new person's name at login).
+export const addRecorded = (lines: string[]) => lines.forEach((l) => recorded.add(slug(l)))
 const clip = (part: string) => (part.startsWith('tone:') ? toneUrl(Number(part.slice(5))) : recorded.has(slug(part)) ? `/voice/${slug(part)}.mp3` : null)
 
 // A voice command interrupts the app's speech (barge-in). Keeping the app from hearing itself

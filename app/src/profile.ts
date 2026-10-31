@@ -1,7 +1,7 @@
 // What the app knows about the person and the workout. Filled by login (Bluetooth), voice setup
 // and each set. Memory only: Phase 2 has no backend.
 export type RepMark = 'ok' | 'warn' | 'fault'
-export type SetResult = { exercise: string; reps: RepMark[]; faults: (string | null)[]; tempo: number }
+export type SetResult = { exercise: string; reps: RepMark[]; faults: (string | null)[]; tempo: number; moves: (string | null)[] }
 
 export const profile = {
   name: '',

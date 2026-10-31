@@ -1,10 +1,10 @@
 import { Bluetooth, Smartphone, ThumbsDown, ThumbsUp } from 'lucide'
-import type { AppEvent } from '../events'
 import type { Screen } from '../main'
 import { profile } from '../profile'
-import { gesturePill, h, icon, micOrb, setFrame, speak } from '../ui'
+import { addRecorded, gesturePill, h, icon, micOrb, setFrame, speak } from '../ui'
 
-// 00 · Login. The engine recognises a registered phone over Bluetooth; the user confirms hands-free.
+// 00 · Login. The engine finds phones over Bluetooth and offers the closest; with several in range
+// the user swipes to the right person. Confirmed hands-free.
 export const login = (go: (id: string) => void): Screen => {
   const el = h('section', 'screen near login')
   const orb = micOrb()
@@ -13,11 +13,18 @@ export const login = (go: (id: string) => void): Screen => {
   const body = h('div', 'login-body')
   el.append(top, body)
 
-  let found: Extract<AppEvent, { type: 'login:found' }> | null = null
+  type Person = { name: string; device: string; mac: string }
+  let people: Person[] = []
+  let index = 0
+  let found: Person | null = null
   let locked = false
+  // A phone the user said "No" to is not offered again for a while (the engine re-sends every 5 s).
+  const REJECT_MS = 30_000
+  const rejected = new Map<string, number>()
 
   const searching = () => {
     found = null
+    people = []
     locked = false
     setFrame('listening')
     orb.set('idle')
@@ -33,7 +40,7 @@ export const login = (go: (id: string) => void): Screen => {
     )
   }
 
-  const ask = (f: NonNullable<typeof found>) => {
+  const ask = (f: Person) => {
     found = f
     setFrame('listening')
     const name = h('p', 't-value name', f.name)
@@ -42,8 +49,22 @@ export const login = (go: (id: string) => void): Screen => {
     device.append(icon(Smartphone, 'icon-inline'), document.createTextNode(f.device))
     const pills = h('div', 'pills')
     pills.append(gesturePill(ThumbsUp, 'Yes', 'thumbsUp'), gesturePill(ThumbsDown, 'No', 'thumbsDown'))
-    body.replaceChildren(h('h1', 't-title', 'Is this you?'), name, device, pills)
-    speak([`Is this you, ${f.name}?`, 'Say yes, or give a thumbs up.'], orb)
+    const parts: HTMLElement[] = [h('h1', 't-title', 'Is this you?'), name, device]
+    // Several phones in range: closest first, swipe for the others.
+    if (people.length > 1) {
+      const dots = h('div', 'dots login-dots')
+      dots.append(...people.map((_, n) => h('span', n === index ? 'dot is-current' : 'dot')))
+      dots.setAttribute('aria-label', `${index + 1} of ${people.length} nearby`)
+      parts.push(dots)
+    }
+    body.replaceChildren(...parts, pills)
+    speak([`Is this you, ${f.name}?`, ...(index === 0 ? ['Say yes, or give a thumbs up.'] : [])], orb)
+  }
+
+  const browse = (d: 1 | -1) => {
+    if (locked || people.length < 2) return
+    index = (index + d + people.length) % people.length
+    ask(people[index])
   }
 
   const answer = (yes: boolean) => {
@@ -56,6 +77,16 @@ export const login = (go: (id: string) => void): Screen => {
       profile.name = found.name
       profile.device = found.device
       speak(`Welcome back, ${found.name}.`, orb).then(() => go('01'))
+      return
+    }
+    rejected.set(found.mac, Date.now())
+    if (index < people.length - 1) {
+      // "No" moves on to the next person in range before giving up.
+      setTimeout(() => {
+        locked = false
+        index++
+        ask(people[index])
+      }, 400)
     } else {
       setTimeout(searching, 600)
     }
@@ -66,7 +97,15 @@ export const login = (go: (id: string) => void): Screen => {
   return {
     el,
     handle(e) {
-      if (e.type === 'login:found' && !found) return ask(e)
+      if (e.type === 'login:found' && !found) {
+        people = (e.nearby?.length ? e.nearby : [e]).filter((p) => Date.now() - (rejected.get(p.mac) ?? 0) > REJECT_MS)
+        if (!people.length) return
+        index = 0
+        // The engine records each person's lines before it sends the login.
+        for (const p of people)
+          addRecorded([`Is this you, ${p.name}?`, `Welcome back, ${p.name}.`, `Workout saved, ${p.name}.`, p.name])
+        return ask(people[0])
+      }
       // Mic is closed while the app speaks, so it never answers its own question.
       if (e.type === 'voice' && orb.state === 'listening') {
         if (e.cmd === 'yes') answer(true)
@@ -75,6 +114,8 @@ export const login = (go: (id: string) => void): Screen => {
       if (e.type === 'gesture') {
         if (e.g === 'thumbsUp') answer(true)
         if (e.g === 'thumbsDown' || e.g === 'palm') answer(false)
+        if (e.g === 'swipeL') browse(1)
+        if (e.g === 'swipeR') browse(-1)
       }
     },
     leave: () => window.speechSynthesis?.cancel(),

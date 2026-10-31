@@ -1,4 +1,4 @@
-import { ArrowDownToLine, MoveHorizontal, Pause } from 'lucide'
+import { ArrowDownToLine, MoveHorizontal, Pause, Shuffle } from 'lucide'
 import type { Screen } from '../main'
 import { exercises } from '../exercises'
 import { faultInfo, profile, REST_S, ZONE, type RepMark } from '../profile'
@@ -25,6 +25,7 @@ export const live = (go: (id: string) => void): Screen => {
 
   const marks: RepMark[] = []
   const faults: (string | null)[] = []
+  const moves: (string | null)[] = [] // what DollarPy recognised each rep as
   const times: number[] = []
   let pending: string | null = null
   let shownAt = 0
@@ -54,7 +55,20 @@ export const live = (go: (id: string) => void): Screen => {
     speak(info.say, orb)
   }
 
-  const rep = () => {
+  // DollarPy saw reps of another exercise: say so instead of silently not counting them.
+  const wrongMove = (seen: string) => {
+    const other = exercises.find((ex) => ex.id === seen)
+    if (!other || pending) return
+    shownAt = Date.now()
+    band.className = 'band is-warn'
+    band.replaceChildren(icon(Shuffle, 'band-icon'), h('span', 'band-text', 'Wrong move'))
+    setFrame('adjust')
+    speak(`That looks like a ${other.short}.`, orb)
+    setTimeout(() => !pending && calm(), SHOW_CORRECTION_MS + 500)
+  }
+
+  const rep = (move: string | null = null) => {
+    moves.push(move)
     const kind = pending
     marks.push(kind ? faultInfo[kind].mark : 'ok')
     faults.push(kind)
@@ -91,7 +105,7 @@ export const live = (go: (id: string) => void): Screen => {
     if (finished) return
     finished = true
     const tempo = times.length > 1 ? (times[times.length - 1] - times[0]) / 1000 / (times.length - 1) : 0
-    profile.sets.push({ exercise: x.id, reps: marks, faults, tempo })
+    profile.sets.push({ exercise: x.id, reps: marks, faults, tempo, moves })
     profile.restEndsAt = Date.now() + REST_S * 1000
     setFrame('ready')
     speak('Set done. Rest.', orb)
@@ -114,7 +128,8 @@ export const live = (go: (id: string) => void): Screen => {
         if (e.type === 'distance' && e.m >= ZONE.min && e.m <= ZONE.max) pause(false)
         return
       }
-      if (e.type === 'rep') rep()
+      if (e.type === 'rep') rep(e.move ?? null)
+      if (e.type === 'move') wrongMove(e.exercise)
       if (e.type === 'fault') correct(e.kind)
       if (e.type === 'voice') {
         if (e.cmd === 'pause') pause(true)

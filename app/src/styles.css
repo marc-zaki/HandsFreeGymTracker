@@ -201,6 +201,7 @@ body {
   overflow-wrap: anywhere;
 }
 .login .device { display: flex; align-items: center; gap: 12px; margin-bottom: 36px; }
+.login-dots { justify-content: flex-start; margin: -16px 0 28px; }
 .icon-inline { width: 34px; height: 34px; flex: none; stroke-width: 2.25; }
 
 .radar {
@@ -283,15 +284,13 @@ body {
 .card-icon { flex: none; width: 44px; height: 44px; color: var(--red); stroke-width: 2.25; margin-top: 2px; }
 .tries { margin-bottom: 36px; }
 
-/* Number picker: rounded rectangles are targets to point at */
-.picker { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
-.picker .fit { margin-top: 0; justify-content: center; font-size: min(var(--near-value), calc((100cqi - 160px) / (var(--chars) * 0.52))); }
+/* Number picker: swipe up or down; rounded rectangles show where the value moves */
+.picker { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin-top: auto; }
+.picker .fit { margin-top: 0; justify-content: center; }
 .target {
-  flex: none;
   display: grid;
   place-items: center;
-  width: 72px;
-  height: 120px;
+  height: 56px;
   border-radius: 22px;
   border: 3px solid var(--amber);
   color: var(--amber);
@@ -492,6 +491,8 @@ body {
 .stats { display: grid; margin-top: 12px; }
 .stat { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0; border-bottom: 2px solid var(--surface); }
 .stat-value { font: 600 var(--near-title) / 1 var(--font-num); }
+.detected { margin-top: 12px; }
+.detected.is-match { color: var(--green); }
 .repstrip { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; margin: 18px 0 14px; }
 .rc { display: grid; place-items: center; height: 52px; border-radius: 12px; background: var(--surface); border: 3px solid transparent; }
 .rc.is-ok { background: color-mix(in oklch, var(--green) 30%, var(--surface)); }
@@ -686,3 +687,26 @@ kbd {
 @keyframes ack {
   from { border-width: calc(var(--edge) * 2.5); filter: brightness(1.35); }
 }
+
+/* The camera stream has to be in the page for iOS to play it; it is never shown. */
+.camera-feed { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* The hand cursor: a ring where the camera sees your palm */
+.cursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 15;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  border: 5px solid var(--cyan);
+  background: color-mix(in oklch, var(--cyan) 18%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms, background-color 150ms, border-color 150ms;
+}
+.cursor.is-on { opacity: 1; }
+.cursor.is-hot { border-color: var(--amber); background: color-mix(in oklch, var(--amber) 35%, transparent); }
+.target.is-hot { background: color-mix(in oklch, var(--amber) 30%, var(--onyx)); }

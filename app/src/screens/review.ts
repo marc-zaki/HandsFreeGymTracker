@@ -53,7 +53,16 @@ export const review = (go: (id: string) => void): Screen => {
 
   const pills = h('div', 'pills')
   pills.append(gesturePill(ThumbsUp, 'Next set', 'thumbsUp'))
-  el.append(top, stats, strip, flagged.length ? replay : h('p', 't-body clean', 'Every rep clean'), pills)
+  // DollarPy's verdict over the set: the movement most reps were recognised as.
+  const seen = (set?.moves ?? []).filter(Boolean) as string[]
+  const top1 = seen.sort((a, b) => seen.filter((m) => m === b).length - seen.filter((m) => m === a).length)[0]
+  const detected = h('p', 't-body muted detected')
+  if (top1) {
+    const name = exercises.find((e) => e.id === top1)?.short ?? top1
+    detected.textContent = `Detected: ${name}`
+    detected.classList.toggle('is-match', top1 === set.exercise)
+  }
+  el.append(top, stats, ...(top1 ? [detected] : []), strip, flagged.length ? replay : h('p', 't-body clean', 'Every rep clean'), pills)
   if (!flagged.length) el.querySelector('.clean')?.prepend(icon(Trophy, 'icon-inline'))
 
   const drawFocus = () => {

@@ -1,149 +1,114 @@
 # Hands-Free Gym Tracker · Handoff
 
-The single file for tracking the project: status, decisions, plan, todos and product context. Update it at the end of every work session.
+The single file for tracking the project: status, how to run it, decisions, architecture, what is left and the product context. Update it at the end of every work session.
 
 ## Status
 
 - **Last updated:** 2026-10-30
-- **Phase:** 2 (UI only, no backend), due week 6.
-- **Phase 2 brief:** not yet sent by the TAs. When it arrives, put it in `Phase_2/` and check the todo list below against it.
-- **Code:** `app/` scaffolded; all screens done (00 → 06 + Workout saved). Phase 2 UI is feature-complete; remaining work is polish and the TA brief. Run `cd app && npm run dev`, open the URL on the phone (same Wi-Fi) or on a laptop; the simulator panel shows at ≥900px wide, or press ` (backtick), or add `?dev`. `?keys=g,u` replays key presses (for demos/screenshots). `?screen=01` jumps to a screen. Esc goes back one screen.
-- **Next:** check on the real phone, `/impeccable audit` + `polish`, then reconcile with the TA brief when it arrives.
-- **Sound:** iOS mutes the browser's own speech and Web Audio, so every spoken line is a pre-recorded clip (`app/public/voice/*.mp3`, made with macOS `say` in "Zoe (Premium)" by `npm run voice` from `app/src/voice-lines.json`) and chimes are generated WAVs, all played through one `<audio>` element. The phone opens on "Tap to turn on sound"; that tap unlocks it. **New spoken text must be added to `voice-lines.json` and `npm run voice` re-run**, otherwise it falls back to the browser voice (silent on iOS; the phone logs `no clip for …`).
-- **Demo setup (Mac as remote):** run `cd app && npm run dev` on the Mac. Phone (same Wi-Fi): open `http://<mac-ip>:5173` or the installed PWA. Mac: open `http://localhost:5173/?remote` — every key or click is relayed to the phone through the Vite dev server (`app/vite.config.ts`, channels `sim:event`, `sim:back`, `sim:screen`, `sim:hello`), and the remote shows which screen the phone is on. Dev server only; `npm run build` output has no relay.
-- **iOS simulator (dropped, too slow):** Xcode → Open Developer Tool → Simulator, Safari → `localhost:5173/?dev`. Turn off I/O → Keyboard → Connect Hardware Keyboard to drive it from the Mac keys. Installed on iOS, the strip below the app is drawn by iOS and can't be painted.
+- **Phase 2** (10-mark rubric, `Phase_2/HCI Project (Phase II) Fall 2026.docx`): built and working end to end on a real iPhone + Mac.
+- **Built:** all 9 screens (00 Login → 06 Review + Workout saved); phone camera → MediaPipe pose and hand gestures; Bluetooth login for any "<Name>’s iPhone"; DollarPy movement classification with "Wrong move"; socket hub with threads; recorded Zoe voice, tick sound and edge pulse as feedback.
+- **Still simulated:** voice recognition (keys on the Mac remote). Everything else comes from the camera or Bluetooth.
+- **Left:** see "What is left" below.
+
+## Run it
+
+Needs: Mac and iPhone on the same Wi-Fi; Python env `~/.conda/envs/HCI_Project` (Python 3.11 with mediapipe, opencv-python, dollarpy, bleak, websockets, numpy).
+
+1. **Dev server:** `cd app && npm run dev` (HTTPS, port 5173).
+2. **Engine:** `sh engine/start.sh` from the project root (starts the hub, Bluetooth login and pose tracking). `--show` opens a window with the camera and skeleton; `--record` saves each rep as a DollarPy template for the selected exercise.
+3. **Phone:** open `https://Marcs-MacBook-Pro.local:5173` in Safari (or the home-screen app), tap **Tap to start**, allow the camera. Prop it up and stand about 2.5 m back.
+4. **Remote (Mac):** open `https://localhost:5173/?remote`. Every button and key is relayed to the phone; the remote shows "Phone connected · <screen>". It is needed for voice (simulated) and as a backup for anything else.
+
+URL options: `?screen=01` jumps to a screen, `?keys=g,u` replays key presses, `?camera` streams the laptop webcam instead of the phone's. Esc = previous screen.
+
+**First-time setup on a new machine** (these are git-ignored):
+- Certificate for HTTPS: `openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=Hands-Free Gym Tracker (dev)" -addext "subjectAltName=DNS:<mac-name>.local,DNS:localhost,IP:127.0.0.1,IP:<mac-ip>" -keyout app/.cert/key.pem -out app/.cert/cert.pem`, then `openssl x509 -in app/.cert/cert.pem -outform der -out app/.cert/HandsFreeGymTracker.cer`. Install the `.cer` on the iPhone (AirDrop → Settings → Profile Downloaded → Install) and turn it on under **Settings → General → About → Certificate Trust Settings**. Without it iOS blocks the live connection. Any other iPhone needs the same.
+- MediaPipe models into `engine/models/`: `pose_landmarker_lite.task` (https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task) and `gesture_recognizer.task` (https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/latest/gesture_recognizer.task).
+- Voice clips live in `app/public/voice/` (committed). New spoken text: add it to `app/src/voice-lines.json`, then `cd app && npm run voice` (macOS voice "Zoe (Premium)", override with `VOICE="…"`). Names of people logging in are recorded automatically by the engine.
 
 ## Project folder
 
 | Path | What it is |
 |---|---|
 | `Phase_1/HCI_Phase_I.pdf` | Phase I report: design, HCI principles, PACT, scenario, survey |
-| `src/` | TA lab material: `Lab 3.pptx` (Bluetooth), `Lab 4.pptx` (sockets, threads), `Pybluez2 Bluetooth.py`, `Bleak Bluetooth.py`, `serverPython.ipynb`, `clientPython.ipynb`, `Threads.ipynb` |
-| `app/` | The PWA (to be created) |
-| `Phase_2/` | Phase 2 brief from the TAs (pending) |
-| `DESIGN.md` | Visual system: tokens, type scales, components, do's and don'ts |
-| `PRODUCT.md` | Canonical product record (impeccable reads it); copied at the end of this file |
-| `.impeccable/` | Design-hook config |
-| `.claude/skills/` | Project skills (animation, apple-design, emil-design-eng, prototype…) |
+| `Phase_2/` | Phase 2 rubric from the TAs |
+| `src/` | TA lab material (Bluetooth, sockets, threads); git-ignored |
+| `app/` | The PWA: `src/screens/*` (one file per screen), `src/events.ts` (event contract), `src/camera.ts` (phone camera → frames), `src/sim.ts` (Mac remote + keys), `src/ui.ts` (orb, pills, speech, sound, feedback), `vite.config.ts` (relay + bridge to the hub) |
+| `engine/` | Python: `hub.py`, `link.py`, `bluetooth_id.py`, `pose.py`, `users.json` (optional overrides), `templates/` (DollarPy examples), `start.sh` |
+| `PRODUCT.md` / `DESIGN.md` | Product record (impeccable reads it; copied at the end of this file) and the visual system |
 
 ## Decisions
 
-| Date | Decision | Why |
+| Decision | Why |
+|---|---|
+| PWA, not Flutter | One flow of 9 screens; demo is a URL; Flutter would need the same socket and adds nothing |
+| Phone shows the UI (393×852, Phase I design); a Python engine on the Mac senses | Matches the Figma file and the TA labs (Bluetooth, sockets, threads, MediaPipe) |
+| Phone camera, not the laptop webcam | Truer to the design (the phone is propped up and watches you); frames go to the Mac over Wi-Fi, processed and dropped |
+| One JSON event contract for the remote and the engine | UI never changes whether an event is simulated or real |
+| TCP socket hub (`hub.py`) with a thread per part; Vite dev server bridges phone ↔ hub | Lab 4; browsers cannot open raw sockets |
+| Bluetooth login by device name, any "<Name>’s iPhone", closest first | macOS hides MACs; iPhones broadcast their name over BLE; no registration needed |
+| DollarPy on 4 strokes (wrists, hip line, shoulder line), shoulder-relative | $P re-centres shapes, so the lines anchor "below vs above the shoulders" |
+| Curl counts only with both arms | A one-arm curl or a hand wave must not count a rep |
+| All speech is pre-recorded clips; chimes are generated WAVs; one `<audio>` unlocked by a tap | iOS mutes browser speech and Web Audio |
+| Feedback = tick sound + edge pulse (+ `vibrate` on Android) | iOS gives web pages no haptics without a real touch; real haptics need a native wrapper |
+| Voice recognition stays simulated | Not in the Phase 2 rubric |
+
+## How it works now
+
+```
+iPhone (PWA)                         Mac
+ camera frames ──WebSocket──► Vite dev server ──TCP──► hub.py ──► pose.py   (MediaPipe + DollarPy)
+ screens, voice, sound  ◄───────────────┘  ◄────────────┘   └──► bluetooth_id.py (Bleak)
+        ▲
+ Mac remote (?remote) ─── same event contract (voice, simulated inputs)
+```
+
+**Event contract** (`app/src/events.ts`; the engine sends these as JSON)
+- `login:found {name, device, mac, nearby?[]}`, closest phone first
+- `voice {cmd}`, `voice:answer {text, confidence}` (simulated)
+- `hand {x, y, shape}`: palm position (0..1 in the camera frame, ~12 per second, near screens only). The app draws it as a **hand cursor** (`app/src/cursor.ts`, mirrored) and screens point with it
+- `gesture {g: thumbsUp|thumbsDown|palm|swipeL|swipeR|point}` (`swipeU`/`swipeD` exist for the remote's ↑/↓ keys; the engine no longer emits them: `Gestures.VERTICAL = False`); near screens only. **Two kinds, kept apart in `Gestures` (`engine/pose.py`):** *poses* (thumbs up/down 0.5 s, point 0.3 s, open palm 1.0 s) fire only while the hand is held **still** (≤5% of the frame), so a moving hand is never a pose; *swipes* (≥15% of the frame up/down, ≥22% sideways, within 0.8 s, on the palm centre) ignore the hand shape and cancel any pose being timed, with poses blocked for 1 s afterwards. Movement in the first 0.6 s after a hand appears is the raise and is discarded; tracking dropouts up to 0.4 s are tolerated. The engine's 5-second status line prints `hand frames` and the `biggest move dx/dy` it saw, for tuning
+- `distance {m}` from shoulder width (`pose.py --k` calibrates), `pose:still` (repeated each second while still), `bodyLost`
+- `rep {move?, score?}` (DollarPy's verdict), `fault {kind}` (kneesOut mid-rep, depth), `move {exercise}` (wrong exercise)
+
+**Context that changes the content:** distance → near/far layout and Step back meter; stillness → countdown; screen → which inputs count (no gestures during a set, no reps outside it); identity → name, voice lines and profile; movement classification → "Detected: …" and "Wrong move"; confidence → read-back and retry.
+
+## Phase 2 rubric (10 marks)
+
+| Item | Marks | Status |
 |---|---|---|
-| 2026-10-30 | PWA, not Flutter | A single flow of 9 screens; demo is a URL; Flutter would need the same socket and adds nothing |
-| 2026-10-30 | UI runs on the phone (393×852), keeping the Phase I design | Matches the Figma file and the type scales tuned for distance |
-| 2026-10-30 | Phase 2 inputs are simulated | Phase 2 is UI only; the simulator is reliable in a loud demo room |
-| 2026-10-30 | Vite + TypeScript, no framework, in `app/` | Small surface; `src/` is already taken by the TA material |
-| 2026-10-30 | Hands-free login by Bluetooth recognition (screen 00) | Matches the TAs' Lab 3 (Bluetooth for attendance/location) |
-| 2026-10-30 | Future engine is Python on the laptop, talking to the phone over a WebSocket with JSON | Follows the TA labs (threads, sockets); browsers can't do raw TCP or a Bluetooth scan without a tap |
+| Scenario | 1 | Phase I §3.5 |
+| PACT analysis | 1 | Phase I §3 |
+| Survey & critical analysis | 1 | Survey in Phase I; **critical analysis to write later** |
+| Implementation of Figma interface | 1 | Done: the PWA (`app/`) |
+| MediaPipe skeleton + DollarPy classification | 1 | Done: `engine/pose.py` (templates are recorded live with `--record`; none are stored in git) |
+| Bluetooth to capture user ID and discover | 1 | Done: `engine/bluetooth_id.py` |
+| Socket programming between parts | 1 | Done: `engine/hub.py` (TCP + threads) and the bridge in `app/vite.config.ts` |
+| Load different content based on context | 2 | Done: see "Context that changes the content" |
 
-## TA material explained (`src/`)
+## What is left
 
-- **Bluetooth (Lab 3):** each script scans nearby devices and prints name + MAC address. A MAC is a unique device ID, so a registered phone in range tells the laptop who walked up, which gives hands-free login.
-- **Sockets (Lab 4):** a server listens on a port; a client connects and receives messages. This is how the detecting program tells the screen what happened.
-- **Threads (Lab 4):** run several tasks at once (Bluetooth scan, camera, socket) without one blocking the others; a `Lock` stops them clashing.
+- [ ] **Survey critical analysis** (writing; do later)
+- [ ] DollarPy examples (none stored; `engine/templates/` is git-ignored): record them live with `--record` — ~5 reps each of the exercises to classify. Until then reps are counted but not classified
+- [ ] Re-check real-body tuning on a fresh run: distance calibration (`--k`), rep thresholds, gesture hold times
+- [ ] Commit and push (GitHub link goes on the cover sheet: github.com/marc-zaki/HandsFreeGymTracker)
+- [ ] Optional: a form check for curls (elbows drifting forward) so the camera produces a correction without squats
+- [ ] Later phases: real speech recognition (Vosk for the seven commands, then spoken numbers and names; plan: `engine/voice.py` as a fourth hub part, muted while the app speaks), Arabic, real haptics (native wrapper), Android login
 
-```
-Python on the laptop (threads)          Phone PWA (Phase 2 builds this)
- ├─ Bluetooth scan  ──┐
- ├─ Camera + MediaPipe├─ WebSocket (JSON) → screens react
- └─ Speech          ──┘
-```
+## Known limits and open questions
 
-## Architecture (`app/`)
-
-- `index.html`, `manifest.webmanifest`, a service worker (for installability)
-- `src/main.ts`: state machine for screens 00 → 06
-- `src/events.ts`: the event contract (below), shared by the simulator and the future engine
-- `src/sim.ts`: keyboard map and a toggleable dev panel that emit events; includes the engine address field
-- `src/socket.ts`: WebSocket client stub, `ws://<laptop-ip>:<port>`
-- `src/styles.css`:
-  - tokens: onyx background, green, amber, red, cyan, blue
-  - far type scale: 300 / 140 / 100 pt
-  - near type scale: 112 / 56 / 40 pt
-  - the colour state border
-
-**Event contract**
-Defined in `app/src/events.ts`; the engine sends these as JSON.
-- `login:found {name, device, mac}`
-- `voice {cmd: yes|no|back|pause|skip|done|nextSet}`
-- `voice:answer {text, confidence}`
-- `gesture {g: thumbsUp|thumbsDown|palm|swipeL|swipeR|point}`
-- `distance {m}`
-- `pose:still`
-- `rep`
-- `fault {kind}`
-- Simulator answer keys: A clear (94%), M unsure (72%), Q lost in noise (40%); they send `voice:answer` with text `demo`, which the screen swaps for a sample value.
-- `bodyLost`
-
-## Todo
-
-### Setup
-- [x] Vite + TypeScript scaffold in `app/`
-- [x] Manifest, icon (SVG), service worker (network-first, cache fallback)
-- [x] Design tokens and both type scales (`app/src/styles.css`); fonts Barlow + Barlow Condensed, self-hosted. Phase I font unknown: swap here if the Figma uses another.
-- [x] DESIGN.md recorded (north star: The Scoreboard)
-
-### Shared components
-- [x] Microphone orb (idle, listening, processing, speaking, error) — `app/src/ui.ts`
-- [x] Dwell ring (armed after 300 ms, fills 2 s, drains on cancel)
-- [x] Gesture pill
-- [x] Colour state border (`setFrame`)
-- [x] Form band (correction band on 04)
-- [x] Step bar
-- [x] Page dots and rep dots
-
-### Screens
-- [x] 00 Login: "Looking for your phone" → recognised profile → confirm by yes/thumbs up; no/thumbs down/palm rejects that device
-- [x] 01 Voice setup: name (pre-filled from the phone), height, weight; step bar; ≥85% shows value + Yes/No, 60–85% amber and read back, back/palm returns a step
-- [x] 01b Not understood: red frame and card with what to say instead, "Try 2 of 3"; after 3 misses a point-to-pick number picker (swipe to change, thumbs up to pick)
-- [x] 02 Pick exercise: 5 cards (stick-figure poses in `app/src/exercises.ts`), page dots, facing label; start by thumbs up, saying the name, or point-and-hold 2 s on the focused card (dwell ring, swipe cancels); palm/"back" = previous screen
-- [x] 03 Step back: far layout, "Step back"/"Step in" + metres to move + zone meter; enters 03b inside 2.2–2.8 m
-- [x] 03b Ready: skeleton, "Hold still"; holding still starts 3, 2, 1 with chimes; leaving the zone/frame cancels
-- [x] 04 Live set: 300pt count, 10 rep dots coloured per rep, correction band (Knees out red / Go lower amber, icon + label + colour, spoken, ≥1.5 s), chime per rep, pause by voice or leaving frame, done/skip/10th rep → rest
-- [x] 05 Rest: 90 s ring timer, form %, chevrons = walk closer; closer than 1.4 m for 1 s → 06; skip/next set or timer end → 03b
-- [x] 06 Set review: Set N, form/reps/tempo, rep strip (icons, not colour alone), skeleton replay of flagged reps (swipe between, point-and-hold or Play to replay), next set; palm/"done" → confirm End → Workout saved; farther than 1.8 m for 1 s → back to 05
-
-### Behaviour
-- [x] Near/far switch 05 ↔ 06 with the 1.4 / 1.8 m gap, held 1 s
-- [x] Gestures ignored during a set (only pause, skip, done)
-- [x] Leaving the frame pauses the set and keeps the reps
-- [x] Pointing number picker after 3 misses
-- [x] Spoken cues paired with on-screen text; a voice command interrupts the app's speech (barge-in) and is acted on at once. Keeping the mic from hearing the app is the engine's job (Phase 3).
-
-### Simulation
-- [x] Key map and dev panel (`app/src/sim.ts`)
-- [x] ~~Scripted demo~~ dropped: the demo is driven live from the remote
-
-### Engine bridge (prep only, not needed for Phase 2)
-- [ ] WebSocket client stub
-- [ ] Short Python example server based on the Lab 4 socket code
-
-### Quality
-- [x] Contrast checks; never colour alone (impeccable detector clean on every screen)
-- [x] Reduced motion: movement stops, progress (dwell ring, rest timer) keeps going
-- [x] Tested on a real iPhone over Wi-Fi
-- [x] Installability: PNG icons 180/192/512 + maskable, manifest `standalone` (Lighthouse 12 dropped its PWA audit, so checked by hand)
-- [x] Audit + polish: review screen fits short phones (stats in a row, side-by-side replay), live-region announcements on 04, sound gate only on touch devices
-
-### Pending
-- [ ] TAs send the Phase 2 brief → `Phase_2/` → reconcile this list
-
-## Open questions
-
-- Haptics on iPhone: web pages can't trigger them without a real touch, and inputs come from the camera/mic/remote. Phase 2 uses a tick sound + edge pulse (and `navigator.vibrate` on Android). Real iOS haptics need a native wrapper (e.g. Capacitor).
-
-- How a PWA launches hands-free (Phase I used "Hey Siri")
-- Arabic and mixed-language speech
-- Speech recognition on the device itself
-- Modern phones randomise their Bluetooth MAC address; login may need a paired device
+- **Android phones cannot log in:** they usually do not advertise a name over Bluetooth LE (only Classic Bluetooth, which macOS cannot scan from Python). Another iPhone works once the certificate is installed and trusted.
+- **iOS haptics:** unavailable to web pages without a real touch; the tick sound and edge pulse replace them.
+- **Voice is simulated** (real recognition is a later phase): use the remote (A clear answer, M unsure, Q lost in noise, Y/N/B/P/S/D/X commands). **Setup needs no keyboard:** height and weight use the hand picker (starts at 170 cm / 70 kg): **point the hand cursor at the ▲ or ▼ box** and the number steps (first after 0.6 s on the arrow, then every 0.45 s; after 5 steps in a row, about 3 s, each step is ×3). Tune `DWELL_MS`, `REPEAT_MS`, `FAST_AFTER`, `FAST_BY`, `STAY_MARGIN` at the top of `app/src/screens/setup.ts`; thumbs up picks; open palm (held 1 s) goes back. Position, not swipe speed, because swipes were unreliable at the camera's frame rate. The cursor also shows at once whether the camera sees the hand.
+- **Installed app strip:** on iOS the strip below an installed web app is drawn by the system.
+- A PWA cannot be launched by "Hey Siri" (Phase I assumed a native app).
+- Bluetooth range: login needs the phone within about −65 dBm (`bluetooth_id.py --rssi`); a locked phone stops advertising.
 
 ---
 
 ## Product context (copy of PRODUCT.md)
 
 Canonical file: `PRODUCT.md`. When it changes, re-copy it here.
-
 
 ### Platform
 
@@ -153,7 +118,7 @@ Installable PWA, used on a phone (reference device: iPhone 16, 6.1", 393 × 852 
 
 ### Stack
 
-Delegated: Vite + TypeScript PWA, no UI framework, in `app/` (`src/` holds the TA lab material). The PWA runs on the phone and is UI only in Phase 2: all inputs are simulated by a keyboard map and dev panel. Sensing later moves to a Python engine on a laptop, following the TA labs (Bluetooth scan, threads, sockets, MediaPipe), which pushes JSON events to the phone over a WebSocket on the same Wi-Fi. The simulator and the engine emit the same event contract, so the UI does not change when the engine arrives. PWA chosen over Flutter: one flow of nine screens, demo by URL, and Flutter would need the same socket.
+Delegated, two parts. **The PWA** (Vite + TypeScript, no UI framework, in `app/`) runs on the phone: it shows the screens, plays the voice, and streams the front camera as small JPEG frames. **The engine** (Python 3.11, in `engine/`) runs on a laptop and does the sensing, following the TA labs: a socket hub with threads (`hub.py`), Bluetooth login (`bluetooth_id.py`, Bleak), and MediaPipe pose and hand tracking plus DollarPy movement classification (`pose.py`). The Vite dev server bridges the two over a TCP socket and a WebSocket, using one JSON event contract shared with the Mac remote. iOS only gives web pages the camera over HTTPS, so the dev server uses a self-signed certificate. Spoken lines are pre-recorded clips because iOS mutes browser speech. PWA chosen over Flutter: one flow of nine screens, demo by URL, and Flutter would need the same socket.
 
 ### Users
 
@@ -165,7 +130,7 @@ Job: finish a workout with good form and an accurate record, without touching th
 
 A phone app (Hands-Free Gym Tracker) that is propped up and never touched. It counts reps and checks form with the front camera, and is controlled by voice, hand gestures and body position. Success: accurate rep counts, actionable form corrections mid-set, and a saved per-set record, all with zero touches.
 
-Course context: CS484 Human Computer Interaction, Fall 2026 group project (Phase I complete: design, HCI principles, PACT, survey). Later phases compare voice vs gesture on speed and errors.
+Course context: CS484 Human Computer Interaction, Fall 2026 group project. Phase I (design, HCI principles, PACT, survey) is complete; Phase II (graded on a 10-mark rubric) adds the real sensing: MediaPipe and DollarPy, Bluetooth, sockets and context-aware content. Later phases compare voice vs gesture on speed and errors.
 
 ### Positioning
 
@@ -174,22 +139,23 @@ Fully touch-free operation designed around two reading distances (near ~1 m, far
 ### Operating Context
 
 - Shared, loud, brightly lit gym floor: music and dropped plates cause speech failures; windows can silhouette the user; mirrors and passers-by add extra bodies; needs about 2.5 m of clear floor. Home workouts are a secondary context.
-- Flow of one workout, nine screens: 00 Login (hands-free, by Bluetooth recognition of the user's phone), 01 Voice setup, 01b Not understood, 02 Pick exercise, 03 Step back, 03b Ready (countdown), 04 Live set, 05 Rest, 06 Set review.
+- Flow of one workout, nine screens: 00 Login (hands-free: the closest phone named "<Name>’s iPhone" in Bluetooth range, with swipe to choose between several), 01 Voice setup, 01b Not understood, 02 Pick exercise, 03 Step back, 03b Ready (countdown), 04 Live set, 05 Rest, 06 Set review.
 - Set loop (position, set, rest, review) repeats 10 to 20 times a session; sets last 30 to 60 s, rest 60 to 120 s. The set loop is where speed matters.
 - Near/far layout switches by body height in frame, with hysteresis (far beyond 1.8 m for 1 s, near within 1.4 m for 1 s).
 - Many gyms forbid filming other members: the replay stores the tracked skeleton, never video.
 
 ### Capabilities and Constraints
 
-- Inputs: voice answers (name, height, weight, exercise; near only); voice commands "yes", "no", "back", "pause", "skip", "done", "next set" (near and far); point-and-hold 2 s, swipe, thumbs up/down, open palm (near only); step in, step out, hold still (far only). The far layout never depends on hand gestures.
+- Inputs: voice answers (name, height, weight, exercise; near only); voice commands "yes", "no", "back", "pause", "skip", "done", "next set" (near and far); point-and-hold 2 s, swipe sideways to browse, thumbs up/down, open palm (near only); step in, step out, hold still (far only). The far layout never depends on hand gestures. **Real in Phase 2:** hands and body (camera → MediaPipe), distance, stillness, reps, form faults, movement classification, Bluetooth login. **Simulated in Phase 2:** voice recognition (keys on the Mac remote).
 - During a set hand gestures are ignored; only "pause", "skip", "done" are accepted.
+- Height and weight are set with a hands-free number picker: a hand cursor follows the palm, pointing it at the up or down box repeats the number (faster the longer you hold), thumbs up picks; it starts at a typical value, and spoken numbers arrive with real voice in a later phase.
 - Speech confidence: under 60% re-ask with a simpler prompt; 60 to 85% read the value back; after 3 misses offer a number picker operated by pointing.
-- Mic closes while the app speaks so it never transcribes itself. Corrections limited to one per rep, on screen at least 1.5 s. Thumbs up counts after a 500 ms hold. Dwell arms after 300 ms stillness; timings in seconds, not frames.
+- A voice command interrupts the app's speech and is acted on at once (barge-in); keeping the microphone from hearing the app is the speech engine's job. Corrections limited to one per rep, on screen at least 1.5 s. Thumbs up counts after a 500 ms hold. Dwell arms after 300 ms stillness; timings in seconds, not frames.
 - Tracks only the largest body. Leaving the frame pauses and keeps counted reps.
-- Exercise rules are joint-angle definitions (e.g. bicep curl rep: elbow from above 160° to below 40°).
-- Constraints: an hour of camera plus two models drains battery and heats the phone, lowering frame rate. Basement gyms have weak signal, so on-device recognition is preferred.
-- Login: the engine recognises a registered phone's Bluetooth MAC in range and loads that profile; the user confirms by voice or thumbs up. Simulated in Phase 2.
-- Open decisions: Bluetooth MAC randomisation on modern phones (pairing may be needed); hands-free launch on a PWA (Phase I assumed "Hey Siri, open Gym Tracker" on a native app); Arabic and mixed-language speech support (current design assumes English); browser support for on-device speech recognition.
+- Exercise rules are joint-angle definitions (e.g. a bicep curl rep: both elbows from above 150° to below 55° and back; one arm alone does not count). DollarPy classifies each rep as squat, curl or press from the paths of the wrists, hips and shoulders; reps of a different exercise than the selected one raise a "Wrong move" correction.
+- Constraints: the laptop and phone share Wi-Fi; camera frames (480 px, 12 fps) are processed on the laptop and dropped, never stored. A long session with the camera streaming drains the phone battery and warms it. iOS plays only media-element audio and gives web pages no haptics without a real touch, so feedback is recorded voice, a tick sound and an edge pulse.
+- Login: the engine scans Bluetooth LE; any phone named "<Name>’s iPhone" logs in as <Name>, closest first. macOS hides MAC addresses, so the device UUID is the ID. Android phones usually do not advertise a name over BLE and are not discoverable this way.
+- Open decisions: real speech recognition (voice is simulated in Phase 2); hands-free launch on a PWA (Phase I assumed "Hey Siri, open Gym Tracker" on a native app); Arabic and mixed-language speech (current design assumes English); real haptics on iPhone (needs a native wrapper, e.g. Capacitor).
 
 ### Brand Commitments
 

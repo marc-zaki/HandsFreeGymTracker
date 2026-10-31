@@ -7,6 +7,8 @@ import { on, type AppEvent } from './events'
 import { initSim, isRemote, phoneLog, reportScreen } from './sim'
 import { Volume2 } from 'lucide'
 import { bargeIn, feedback, h, icon, setLog, unlockSound } from './ui'
+import { startCamera } from './camera'
+import { hideCursor, moveCursor } from './cursor'
 
 setLog(phoneLog)
 import { login } from './screens/login'
@@ -50,6 +52,7 @@ let current: Screen | null = null
 const history: string[] = []
 
 const show = (id: string) => {
+  hideCursor()
   current?.leave?.()
   current = screens[id](go, back)
   frame.replaceChildren(current.el)
@@ -73,15 +76,31 @@ initSim(names)
 if (!isRemote) {
   const gate = h('button', 'soundgate')
   gate.type = 'button'
-  gate.append(icon(Volume2, 'soundgate-icon'), h('span', 't-title', 'Tap to turn on sound'))
+  gate.append(icon(Volume2, 'soundgate-icon'), h('span', 't-title', 'Tap to start'))
   gate.addEventListener('click', () => {
     unlockSound()
+    startCamera()
     gate.remove()
   })
-  // Phones need the explicit tap; on a laptop any first click unlocks sound.
+  // Phones need the explicit tap (sound + camera); on a laptop any first click unlocks sound,
+  // and ?camera streams the laptop webcam instead, for testing the engine without the phone.
+  if (new URLSearchParams(location.search).has('camera')) startCamera()
   if (matchMedia('(pointer: coarse)').matches) document.body.append(gate)
-  else window.addEventListener('click', unlockSound, { once: true })
+  else
+    window.addEventListener(
+      'click',
+      () => {
+        unlockSound()
+      },
+      { once: true },
+    )
   on((e) => {
+    // The hand cursor arrives ~12 times a second: draw it, let the screen point with it, skip the rest.
+    if (e.type === 'hand') {
+      moveCursor(e)
+      current?.handle(e)
+      return
+    }
     if (e.type === 'voice' || e.type === 'voice:answer') bargeIn()
     // An input "registered" if the screen visibly reacted; ignored inputs (a gesture mid-set)
     // stay silent, which is feedback too.
