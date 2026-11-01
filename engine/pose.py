@@ -7,15 +7,15 @@ Sends (same contract as app/src/events.ts):
   rep               one repetition of the current exercise (screen 04 only)
   fault {kind}      kneesOut (knees caving in) or depth (squat too shallow)
   hand {x, y, shape} where the palm is (0..1, camera coordinates), ~12 times a second
-  gesture {g}       thumbsUp / thumbsDown / palm (held), point, swipeL / swipeR
+  gesture {g}       thumbsUp / thumbsDown / palm (held, and held still), point
                     (near screens only: during a set the hands hold the weight)
-  rep {move, score} the rep, classified by DollarPy from the paths the wrists and hips drew
+  rep {move, score} the rep (squat, curl, press or push-up), classified by DollarPy from the paths the wrists and hips drew
   move {exercise}   reps of a different exercise than the one selected ("Wrong move")
 
 Record DollarPy templates: pick the exercise in the app, start with --record, do ~5 reps.
 Each rep is saved to engine/templates/<exercise>/.
 
-Run:  ~/.conda/envs/HCI_Project/bin/python engine/pose.py [--k 0.43] [--show] [--record]
+Run:  ~/.conda/envs/HCI_Project/bin/python engine/pose.py [--k 0.43] [--show] [--record] [--debug]
 """
 
 import argparse
@@ -46,7 +46,7 @@ MODEL = Path(__file__).parent / "models" / "pose_landmarker_lite.task"
 GESTURE_MODEL = Path(__file__).parent / "models" / "gesture_recognizer.task"
 NEAR_SCREENS = {"00", "01", "02", "06", "end"}
 TEMPLATES = Path(__file__).parent / "templates"
-EXERCISES = ("squat", "curl", "press")
+EXERCISES = ("squat", "curl", "press", "pushup")
 
 # MediaPipe Pose landmark indices
 NOSE, L_SH, R_SH, L_EL, R_EL, L_WR, R_WR = 0, 11, 12, 13, 14, 15, 16
@@ -61,6 +61,40 @@ def angle(a, b, c) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, cos))))
 
 
+def body_visible(lm) -> bool:
+    """A body is in view if a shoulder and a hip are visible. One side is enough: side-on (a
+    plank) the far shoulder and hip are hidden behind the near ones."""
+    return max(lm[L_SH].visibility, lm[R_SH].visibility) > 0.5 and max(lm[L_HIP].visibility, lm[R_HIP].visibility) > 0.5
+
+
+def in_plank(lm) -> bool:
+    """Shoulders, hips and ankles roughly level in the image: a side-on plank (push-up position)."""
+    sh_y, sh_x = (lm[L_SH].y + lm[R_SH].y) / 2, (lm[L_SH].x + lm[R_SH].x) / 2
+    an_y, an_x = (lm[L_AN].y + lm[R_AN].y) / 2, (lm[L_AN].x + lm[R_AN].x) / 2
+    return abs(an_y - sh_y) < 0.6 * abs(an_x - sh_x)
+
+
+def body_scale(lm, aspect: float) -> float:
+    """How big the body looks, in "shoulder widths" (for the distance guess). Standing, from the
+    shoulder width, as always. In a side-on plank the shoulders overlap and look paper-thin, so the
+    torso length is used instead, scaled to match (a torso is about 1.25 shoulder widths)."""
+    if in_plank(lm):
+        sx, sy = (lm[L_SH].x + lm[R_SH].x) / 2, (lm[L_SH].y + lm[R_SH].y) / 2
+        hx, hy = (lm[L_HIP].x + lm[R_HIP].x) / 2, (lm[L_HIP].y + lm[R_HIP].y) / 2
+        return math.hypot(sx - hx, (sy - hy) * aspect) * 0.8
+    return math.hypot(lm[L_SH].x - lm[R_SH].x, (lm[L_SH].y - lm[R_SH].y) * aspect)
+
+
+def angle3(a, b, c) -> float:
+    """Angle at b, in degrees, in 3D. MediaPipe's world landmarks are metres from the body centre,
+    so the angle does not depend on which way the person faces the camera (a squat seen from the
+    front barely changes in the image, but its knees travel towards the camera)."""
+    v1 = (a.x - b.x, a.y - b.y, a.z - b.z)
+    v2 = (c.x - b.x, c.y - b.y, c.z - b.z)
+    cos = sum(p * q for p, q in zip(v1, v2)) / (math.sqrt(sum(p * p for p in v1)) * math.sqrt(sum(p * p for p in v2)) + 1e-9)
+    return math.degrees(math.acos(max(-1.0, min(1.0, cos))))
+
+
 class Reps:
     """Counts reps with a two-threshold state machine on one joint angle (Phase I: a bicep curl
     rep is the elbow going from above 160° to below 40°). Hysteresis stops jitter double-counting."""
@@ -68,31 +102,66 @@ class Reps:
     def __init__(self, exercise: str):
         self.exercise = exercise
         self.down = False  # in the "working" half of the rep
-        self.started = 0.0  # when the working half began, to cut the rep's path out of the trail
+        self.started = 0.0  # when the rep began (last time at rest), to cut its path out of the trail
+        self.rest_t = time.time()  # the last time the body was at rest, before the working half
         self.lowest = 180.0
         self.knees_in = False
+        self.last: dict[str, float] = {}
 
-    def update(self, lm):
-        """Returns (rep_done, fault_kind_or_None)."""
+    def update(self, lm, wl=None, aspect: float = 4 / 3):
+        """Returns (rep_done, fault_kind_or_None). lm: image landmarks (positions, visibility);
+        wl: world landmarks (3D joint angles). Without world landmarks, angles fall back to 2D."""
+        ang = (lambda a, b, c: angle3(wl[a], wl[b], wl[c])) if wl else (lambda a, b, c: angle(lm[a], lm[b], lm[c]))
+        self.last = {}  # the signal being watched, for --debug
         if self.exercise == "curl":
             # Both arms: curled means BOTH elbows bent, finished means BOTH back down. A one-arm
             # curl (or a hand waved in front of the camera) never completes a rep.
-            left, right = angle(lm[L_SH], lm[L_EL], lm[L_WR]), angle(lm[R_SH], lm[R_EL], lm[R_WR])
+            left, right = ang(L_SH, L_EL, L_WR), ang(R_SH, R_EL, R_WR)
+            self.last = {"elbowL": left, "elbowR": right}
+            if not self.down and min(left, right) > 150:
+                self.rest_t = time.time()
             if not self.down and max(left, right) < 55:
-                self.down, self.started = True, time.time()
+                self.down, self.started = True, self.rest_t
             elif self.down and min(left, right) > 150:
                 self.down = False
                 return True, None
         elif self.exercise == "press":
-            wrists_up = lm[L_WR].y < lm[NOSE].y and lm[R_WR].y < lm[NOSE].y
-            elbows = max(angle(lm[L_SH], lm[L_EL], lm[L_WR]), angle(lm[R_SH], lm[R_EL], lm[R_WR]))
-            if not self.down and wrists_up and elbows > 150:
-                self.down, self.started = True, time.time()
-            elif self.down and not wrists_up and elbows < 100:
+            # Wrists against the shoulders, in torso lengths (so distance does not matter): racked
+            # at the shoulders the wrists are about level with them (lift ~0.1 to 0.4); locked out
+            # overhead they are about a torso above (lift ~1.0). Both arms, as with the curl.
+            sx, sy = (lm[L_SH].x + lm[R_SH].x) / 2, (lm[L_SH].y + lm[R_SH].y) / 2
+            hx, hy = (lm[L_HIP].x + lm[R_HIP].x) / 2, (lm[L_HIP].y + lm[R_HIP].y) / 2
+            torso = max(math.hypot(sx - hx, (sy - hy) * aspect), 0.05)
+            lifts = [(sy - lm[i].y) * aspect / torso for i in (L_WR, R_WR)]
+            elbows = min(ang(L_SH, L_EL, L_WR), ang(R_SH, R_EL, R_WR))
+            self.last = {"liftL": lifts[0], "liftR": lifts[1], "elbowMin": elbows}
+            if not self.down and max(lifts) < 0.55:
+                self.rest_t = time.time()  # racked at the shoulders
+            if not self.down and min(lifts) > 0.85 and elbows > 135:
+                self.down, self.started = True, self.rest_t  # locked out overhead
+            elif self.down and max(lifts) < 0.55:
+                self.down = False  # back at the shoulders: one rep
+                return True, None
+        elif self.exercise == "pushup":
+            # Only counts in a side-on plank (shoulders, hips and ankles roughly level), so standing
+            # arm movements are never a push-up. The elbow angle comes from the arm the camera sees
+            # best (the near arm); down is below 100 degrees, back up is above 150.
+            if not in_plank(lm):
+                self.down = False
+                return False, None
+            arms = [(sum(lm[i].visibility for i in joints), ang(*joints)) for joints in ((L_SH, L_EL, L_WR), (R_SH, R_EL, R_WR))]
+            a = max(arms)[1]
+            self.last = {"elbow": a}
+            if not self.down and a > 150:
+                self.rest_t = time.time()
+            if not self.down and a < 100:
+                self.down, self.started = True, self.rest_t
+            elif self.down and a > 150:
                 self.down = False
                 return True, None
         else:  # squat (default)
-            a = min(angle(lm[L_HIP], lm[L_KN], lm[L_AN]), angle(lm[R_HIP], lm[R_KN], lm[R_AN]))
+            a = min(ang(L_HIP, L_KN, L_AN), ang(R_HIP, R_KN, R_AN))
+            self.last = {"knee": a}
             if self.down:
                 self.lowest = min(self.lowest, a)
                 # Knees caving in: knees closer together than the ankles near the bottom.
@@ -100,11 +169,13 @@ class Reps:
                 if not self.knees_in and a < 130 and abs(lm[L_KN].x - lm[R_KN].x) < 0.8 * abs(lm[L_AN].x - lm[R_AN].x):
                     self.knees_in = True
                     return False, "kneesOut"
-            if not self.down and a < 140:
-                self.down, self.lowest, self.knees_in, self.started = True, a, False, time.time()
-            elif self.down and a > 165:
+            if not self.down and a > 158:
+                self.rest_t = time.time()
+            if not self.down and a < 135:
+                self.down, self.lowest, self.knees_in, self.started = True, a, False, self.rest_t
+            elif self.down and a > 158:
                 self.down = False
-                return True, "depth" if self.lowest > 110 and not self.knees_in else None
+                return True, "depth" if self.lowest > 105 and not self.knees_in else None
         return False, None
 
 
@@ -123,7 +194,7 @@ class SafeRecognizer(Recognizer):
 
 class Moves:
     """DollarPy ($P point-cloud recognizer) over the paths drawn during one rep: left wrist,
-    right wrist, hip line and shoulder line, each a stroke, relative to the shoulders and scaled by shoulder
+    right wrist, both elbows and the hip centre, each a stroke, relative to the shoulders and scaled by torso
     width so where you stand and how far away you are don't matter."""
 
     def __init__(self):
@@ -140,19 +211,24 @@ class Moves:
 
     def track(self, lm, now: float, aspect: float):
         cx, cy = (lm[L_SH].x + lm[R_SH].x) / 2, (lm[L_SH].y + lm[R_SH].y) / 2
-        w = max(math.hypot(lm[L_SH].x - lm[R_SH].x, (lm[L_SH].y - lm[R_SH].y) * aspect), 0.02)
-        # Strokes: left wrist path, right wrist path, and the hip and shoulder lines (left→right
-        # each frame). $P re-centres every shape and ignores strokes that don't move, so the two
-        # lines are what keep "wrists below the shoulders" (curl) apart from "above" (press).
-        nx = lambda p: (p.x - cx) / w
-        ny = lambda p: (p.y - cy) * aspect / w
-        for k, p in ((0, lm[L_WR]), (1, lm[R_WR]), (2, lm[L_HIP]), (2, lm[R_HIP]), (3, lm[L_SH]), (3, lm[R_SH])):
-            self.trail.append((now, nx(p), ny(p), k))
+        # Scale by torso length (shoulder centre to hip centre): steady facing the camera, side-on
+        # and in a plank, where shoulder width collapses.
+        hx, hy = (lm[L_HIP].x + lm[R_HIP].x) / 2, (lm[L_HIP].y + lm[R_HIP].y) / 2
+        w = max(math.hypot(cx - hx, (cy - hy) * aspect), 0.05)
+        # One path per body part, relative to the shoulder centre and scaled by torso length:
+        # left wrist, right wrist, left elbow, right elbow, hip centre. (Parts that do not move
+        # in an exercise add nothing; the moving ones draw the exercise's shape.)
+        nx = lambda x: (x - cx) / w
+        ny = lambda y: (y - cy) * aspect / w
+        parts = ((0, lm[L_WR].x, lm[L_WR].y), (1, lm[R_WR].x, lm[R_WR].y), (2, lm[L_EL].x, lm[L_EL].y), (3, lm[R_EL].x, lm[R_EL].y), (4, hx, hy))
+        for k, x, y in parts:
+            self.trail.append((now, nx(x), ny(y), k))
         self.trail = [p for p in self.trail if now - p[0] < 6]
 
     def segment(self, since: float) -> list[list[float]]:
-        # Grouped stroke by stroke: $P walks each stroke as one continuous path.
-        pts = [[x, y, k] for t, x, y, k in self.trail if t >= since - 0.6]
+        # From leaving the rest position to getting back to it; grouped stroke by stroke, since
+        # $P walks each stroke as one continuous path.
+        pts = [[x, y, k] for t, x, y, k in self.trail if t >= since]
         return sorted(pts, key=lambda p: p[2])
 
     def classify(self, seg) -> tuple[str | None, float]:
@@ -189,6 +265,7 @@ class Gestures:
     GAP_S = 0.4  # tracking drops the hand for a frame or two when it moves fast: keep going
     AFTER_SWIPE_S = 1.0  # no poses right after a swipe (the hand is still travelling)
     VERTICAL = False  # up/down swipes proved too fragile at the camera's frame rate; the number picker points instead
+    HORIZONTAL = False  # sideways swipes were misread as thumbs up; every list is browsed by pointing now
 
     def __init__(self):
         self.label, self.since, self.fired = None, 0.0, False
@@ -240,7 +317,7 @@ class Gestures:
         if now - self.swiped_at < 0.8:
             return None
         # The dominant direction wins, so a diagonal wobble is not a swipe.
-        if abs(dx) > self.SWIPE_DX and abs(dx) > 1.5 * abs(dy):
+        if self.HORIZONTAL and abs(dx) > self.SWIPE_DX and abs(dx) > 1.5 * abs(dy):
             return self._swiped(now, "swipeL" if dx > 0 else "swipeR")  # front camera: unmirrored
         if self.VERTICAL and abs(dy) > self.SWIPE_DY and abs(dy) > 1.5 * abs(dx):
             return self._swiped(now, "swipeU" if dy < 0 else "swipeD")  # image y grows downward
@@ -256,6 +333,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--k", type=float, default=0.43, help="distance calibration: metres × shoulder width")
     ap.add_argument("--show", action="store_true", help="show the frames and skeleton in a window")
+    ap.add_argument("--debug", action="store_true", help="during a set, print the angle being watched (4 times a second)")
     ap.add_argument("--record", action="store_true", help="save each rep as a DollarPy template for the selected exercise")
     args = ap.parse_args()
 
@@ -292,6 +370,7 @@ def main() -> None:
     sent_dist = None
     last_dist_at = 0.0
     last_hand_at = 0.0
+    last_debug = 0.0
     lost_since = None
     lost_sent = False
     still_since = None
@@ -341,7 +420,8 @@ def main() -> None:
             frames, fps_t = 0, now
 
         lm = result.pose_landmarks[0] if result.pose_landmarks else None
-        visible = lm is not None and min(lm[i].visibility for i in (L_SH, R_SH, L_HIP, R_HIP)) > 0.5
+        wl = result.pose_world_landmarks[0] if result.pose_world_landmarks else None
+        visible = lm is not None and body_visible(lm)
 
         # Leaving the frame: 1 s without a body.
         if not visible:
@@ -356,7 +436,7 @@ def main() -> None:
         lost_since, lost_sent = None, False
 
         # Distance from shoulder width (always in view, near or far). Smoothed, sent on change.
-        width = math.hypot(lm[L_SH].x - lm[R_SH].x, (lm[L_SH].y - lm[R_SH].y) * img.shape[0] / img.shape[1])
+        width = body_scale(lm, img.shape[0] / img.shape[1])
         raw = args.k / max(width, 0.02)
         dist = raw if dist is None else 0.7 * dist + 0.3 * raw
         if (sent_dist is None or abs(dist - sent_dist) > 0.15) and now - last_dist_at > 0.5:
@@ -390,7 +470,10 @@ def main() -> None:
                 detectors = {ex: Reps(ex) for ex in EXERCISES}
             for ex, det in detectors.items():
                 started = det.started
-                done, fault = det.update(lm)
+                done, fault = det.update(lm, wl, img.shape[0] / img.shape[1])
+                if args.debug and ex == selected and now - last_debug > 0.25:
+                    last_debug = now
+                    print(f"  {ex}: " + "  ".join(f"{k} {v:.0f}" for k, v in det.last.items()) + f"  {'DOWN' if det.down else 'up'}")
                 if ex == selected:
                     if fault:  # the app ties a fault to the rep in progress, so it goes first
                         link.event(type="fault", kind=fault)

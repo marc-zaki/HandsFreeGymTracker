@@ -5,7 +5,8 @@ import { FAR_AT, faultInfo, formScore, profile } from '../profile'
 import { afterHold, gesturePill, h, icon, micOrb, setFrame, speak } from '../ui'
 
 // 06 · Set review (NEAR). Scores, a skeleton replay (never video), and the reps that need attention.
-// Swipe jumps between flagged reps instead of scrubbing; point and hold on Play replays one.
+// The flagged reps play one after another by themselves (nothing to steer), looping every 3 s;
+// Play replays the current one.
 export const review = (go: (id: string) => void): Screen => {
   const set = profile.sets[profile.sets.length - 1]
   const x = exercises.find((e) => e.id === set?.exercise) ?? exercises[1]
@@ -95,6 +96,14 @@ export const review = (go: (id: string) => void): Screen => {
   drawFocus()
   // When rest runs out the next set begins, as in Phase I (rest ends → 03b).
   const restTimer = window.setInterval(() => !ending && Date.now() > profile.restEndsAt && go('03b'), 1000)
+  // The flagged reps play one after another, looping every 3 s; nothing to steer.
+  const cycle = window.setInterval(() => {
+    if (ending || flagged.length < 2) return
+    focus = (focus + 1) % flagged.length
+    drawFocus()
+    playIt()
+  }, 3000)
+  playIt()
   speak(flagged.length ? [String(flagged.length), flagged.length === 1 ? 'rep needs attention.' : 'reps need attention.'] : 'Every rep was clean.', orb)
 
   return {
@@ -105,6 +114,7 @@ export const review = (go: (id: string) => void): Screen => {
         far(e.m > FAR_AT, () => go('05'))
       }
       if (e.type === 'gesture') {
+        // swipeL/R only come from the Mac remote's arrow keys
         if (e.g === 'swipeL' && flagged.length) (focus = (focus + 1) % flagged.length), drawFocus()
         if (e.g === 'swipeR' && flagged.length) (focus = (focus - 1 + flagged.length) % flagged.length), drawFocus()
         if (e.g === 'point') playIt()
@@ -121,6 +131,7 @@ export const review = (go: (id: string) => void): Screen => {
     },
     leave: () => {
       clearInterval(restTimer)
+      clearInterval(cycle)
       far(false, () => {})
       window.speechSynthesis?.cancel()
     },

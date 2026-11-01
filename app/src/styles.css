@@ -710,3 +710,18 @@ kbd {
 .cursor.is-on { opacity: 1; }
 .cursor.is-hot { border-color: var(--amber); background: color-mix(in oklch, var(--amber) 35%, transparent); }
 .target.is-hot { background: color-mix(in oklch, var(--amber) 30%, var(--onyx)); }
+
+/* ◀ dots ▶ : browse a list by pointing at the arrows */
+.navrow { display: flex; align-items: center; gap: 12px; margin: 10px 0 12px; }
+.navrow .target { flex: none; width: 92px; height: 60px; }
+.navrow .dots { flex: 1; margin: 0; }
+.login .navrow { margin: -8px 0 24px; }
+
+/* Short screens (a browser with its toolbars): tighter arrow row and card so the figure stays visible */
+@media (max-height: 780px) {
+  .navrow .target { height: 46px; }
+  .navrow { margin: 6px 0 8px; }
+  .pick .carousel { margin-top: 10px; }
+  .xcard { padding: 14px 20px 18px; }
+  .figure { min-height: 80px; }
+}

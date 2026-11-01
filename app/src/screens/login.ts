@@ -1,10 +1,11 @@
-import { Bluetooth, Smartphone, ThumbsDown, ThumbsUp } from 'lucide'
+import { Bluetooth, ChevronLeft, ChevronRight, Smartphone, ThumbsDown, ThumbsUp } from 'lucide'
 import type { Screen } from '../main'
+import { pointer } from '../cursor'
 import { profile } from '../profile'
 import { addRecorded, gesturePill, h, icon, micOrb, setFrame, speak } from '../ui'
 
 // 00 · Login. The engine finds phones over Bluetooth and offers the closest; with several in range
-// the user swipes to the right person. Confirmed hands-free.
+// the user points at the ◀ ▶ arrows to reach the right person. Confirmed hands-free.
 export const login = (go: (id: string) => void): Screen => {
   const el = h('section', 'screen near login')
   const orb = micOrb()
@@ -21,6 +22,8 @@ export const login = (go: (id: string) => void): Screen => {
   // A phone the user said "No" to is not offered again for a while (the engine re-sends every 5 s).
   const REJECT_MS = 30_000
   const rejected = new Map<string, number>()
+  let nav: Record<string, HTMLElement> = {}
+  const point = pointer(() => nav, (id) => browse(id === 'next' ? 1 : -1), { dwell: 600, repeat: 900 })
 
   const searching = () => {
     found = null
@@ -50,12 +53,22 @@ export const login = (go: (id: string) => void): Screen => {
     const pills = h('div', 'pills')
     pills.append(gesturePill(ThumbsUp, 'Yes', 'thumbsUp'), gesturePill(ThumbsDown, 'No', 'thumbsDown'))
     const parts: HTMLElement[] = [h('h1', 't-title', 'Is this you?'), name, device]
-    // Several phones in range: closest first, swipe for the others.
+    // Several phones in range: closest first, point at the arrows for the others.
+    nav = {}
     if (people.length > 1) {
-      const dots = h('div', 'dots login-dots')
+      const dots = h('div', 'dots')
       dots.append(...people.map((_, n) => h('span', n === index ? 'dot is-current' : 'dot')))
       dots.setAttribute('aria-label', `${index + 1} of ${people.length} nearby`)
-      parts.push(dots)
+      const prev = h('div', 'target')
+      prev.append(icon(ChevronLeft, 'target-icon'))
+      prev.setAttribute('aria-label', 'Previous person')
+      const next = h('div', 'target')
+      next.append(icon(ChevronRight, 'target-icon'))
+      next.setAttribute('aria-label', 'Next person')
+      const row = h('div', 'navrow login-nav')
+      row.append(prev, dots, next)
+      nav = { prev, next }
+      parts.push(row)
     }
     body.replaceChildren(...parts, pills)
     speak([`Is this you, ${f.name}?`, ...(index === 0 ? ['Say yes, or give a thumbs up.'] : [])], orb)
@@ -97,6 +110,7 @@ export const login = (go: (id: string) => void): Screen => {
   return {
     el,
     handle(e) {
+      if (e.type === 'hand') return point.update()
       if (e.type === 'login:found' && !found) {
         people = (e.nearby?.length ? e.nearby : [e]).filter((p) => Date.now() - (rejected.get(p.mac) ?? 0) > REJECT_MS)
         if (!people.length) return
@@ -114,6 +128,7 @@ export const login = (go: (id: string) => void): Screen => {
       if (e.type === 'gesture') {
         if (e.g === 'thumbsUp') answer(true)
         if (e.g === 'thumbsDown' || e.g === 'palm') answer(false)
+        // swipeL/R only come from the Mac remote's arrow keys
         if (e.g === 'swipeL') browse(1)
         if (e.g === 'swipeR') browse(-1)
       }

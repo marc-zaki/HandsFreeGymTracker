@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, CircleAlert, Smartphone, ThumbsDown, ThumbsUp } from 'lucide'
 import type { Screen } from '../main'
-import { cursorOver, heatCursor } from '../cursor'
+import { pointer } from '../cursor'
 import { profile } from '../profile'
 import { gesturePill, h, icon, micOrb, setFrame, speak } from '../ui'
 
@@ -121,25 +121,14 @@ export const setup = (go: (id: string) => void): Screen => {
 
   // The hands-free number picker: point at the arrows, thumbs up when it is right. Holding long
   // enough speeds up, so 170 to 190 is not twenty steps (see the constants at the top).
-  // Pointing at a target: the hand cursor over the up or down box. Held there, the number repeats,
+  // Pointing at a target: the hand cursor over the up or down box. Held there, the number steps,
   // and speeds up the longer you hold. Leaving the box stops it.
-  let targets: { up: HTMLElement; down: HTMLElement } | null = null
-  let hover = { dir: 0, since: 0, last: 0, steps: 0 }
-
-  const pointing = (now: number) => {
-    if (!targets) return
-    // Hysteresis: easy to stay on an arrow once you are on it, so a shaky hand does not flicker.
-    const over = (t: HTMLElement, d: number) => cursorOver(t, hover.dir === d ? STAY_MARGIN : 0)
-    const dir = over(targets.up, 1) ? 1 : over(targets.down, -1) ? -1 : 0
-    targets.up.classList.toggle('is-hot', dir === 1)
-    targets.down.classList.toggle('is-hot', dir === -1)
-    heatCursor(dir !== 0)
-    if (dir !== hover.dir) hover = { dir, since: now, last: now, steps: 0 }
-    else if (dir && now - hover.since > DWELL_MS && now - hover.last > REPEAT_MS) {
-      hover.last = now
-      nudge(dir as 1 | -1, hover.steps++ >= FAST_AFTER ? FAST_BY : 1)
-    }
-  }
+  let targets: Record<string, HTMLElement> = {}
+  const point = pointer(
+    () => targets,
+    (id, steps) => nudge(id === 'up' ? 1 : -1, steps >= FAST_AFTER ? FAST_BY : 1),
+    { dwell: DWELL_MS, repeat: REPEAT_MS, stay: STAY_MARGIN },
+  )
 
   const picker = () => {
     const s = step()
@@ -155,7 +144,6 @@ export const setup = (go: (id: string) => void): Screen => {
     const col = h('div', 'picker')
     col.append(up, valueRow(value, 'picker-value'), down)
     targets = { up, down }
-    hover = { dir: 0, since: 0, last: 0, steps: 0 }
     const pills = h('div', 'pills')
     pills.append(gesturePill(ThumbsUp, 'Pick', 'thumbsUp'))
     body.replaceChildren(h('h1', 't-title', `Your ${s.label.toLowerCase()}`), col, h('p', 't-body muted', 'Point at the arrows'), pills)
@@ -204,7 +192,7 @@ export const setup = (go: (id: string) => void): Screen => {
     el,
     handle(e) {
       if (mode === 'done') return
-      if (e.type === 'hand') return void (mode === 'picker' && pointing(Date.now()))
+      if (e.type === 'hand') return void (mode === 'picker' && point.update())
       const listening = orb.state === 'listening'
       // A spoken number sets the picker (voice is a later phase; the remote's answer keys do this today).
       if (e.type === 'voice:answer' && mode === 'picker') {
@@ -221,7 +209,7 @@ export const setup = (go: (id: string) => void): Screen => {
         return confirm(heard, e.confidence)
       }
       if (mode === 'confirm' || mode === 'picker') {
-        if ((e.type === 'voice' && e.cmd === 'yes' && listening) || (e.type === 'gesture' && (e.g === 'thumbsUp' || e.g === 'point')))
+        if ((e.type === 'voice' && e.cmd === 'yes' && listening) || (e.type === 'gesture' && e.g === 'thumbsUp'))
           return accept()
       }
       if (mode === 'confirm') {

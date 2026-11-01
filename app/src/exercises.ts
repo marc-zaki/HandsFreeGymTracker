@@ -19,12 +19,9 @@ export const exercises: Exercise[] = [
     pose: { head: [50, 26], neck: [50, 42], hip: [50, 88], elbows: [[30, 30], [70, 30]], hands: [[32, 6], [68, 6]], knees: [[44, 112], [56, 112]], feet: [[42, 134], [58, 134]] },
   },
   {
-    id: 'lunge', name: 'Lunge', short: 'lunge', face: 'Side', reps: 8,
-    pose: { head: [48, 18], neck: [48, 34], hip: [48, 80], elbows: [[46, 58], [52, 58]], hands: [[44, 78], [54, 78]], knees: [[70, 98], [34, 120]], feet: [[72, 134], [16, 132]] },
-  },
-  {
     id: 'pushup', name: 'Push-up', short: 'push-up', face: 'Side', reps: 12,
-    pose: { head: [20, 84], neck: [30, 92], hip: [62, 104], elbows: [[30, 112], [34, 112]], hands: [[28, 132], [32, 132]], knees: [[78, 112], [80, 112]], feet: [[94, 128], [96, 128]] },
+    // A flat plank, arms straight down to the floor: head and feet level with the hands.
+    pose: { head: [12, 48], neck: [26, 58], hip: [62, 76], elbows: [[30, 78], [34, 78]], hands: [[28, 98], [32, 98]], knees: [[80, 87], [82, 87]], feet: [[98, 98], [100, 98]] },
   },
 ]
 

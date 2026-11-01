@@ -1,11 +1,12 @@
-import { ArrowLeftRight, ScanFace, ThumbsUp } from 'lucide'
+import { ArrowLeftRight, ChevronLeft, ChevronRight, ScanFace, ThumbsUp } from 'lucide'
 import type { Screen } from '../main'
+import { cursorOver, pointer } from '../cursor'
 import { exercises, figure } from '../exercises'
 import { profile } from '../profile'
 import { gesturePill, h, icon, micOrb, setFrame, speak } from '../ui'
 
-// 02 · Pick exercise. Swipe through cards like a photo gallery; start with a thumbs up,
-// by saying the exercise name, or by pointing at the card and holding for 2 s.
+// 02 · Pick exercise. Browse the cards by pointing at the ◀ ▶ arrows (hold the hand cursor on one);
+// start with a thumbs up, by saying the exercise name, or by pointing at the card for 2 s.
 const ARM_MS = 300
 const DWELL_MS = 2000
 
@@ -37,10 +38,18 @@ export const pick = (go: (id: string) => void, back: () => void): Screen => {
   carousel.append(track)
 
   const dots = h('div', 'dots')
+  const prev = h('div', 'target')
+  prev.append(icon(ChevronLeft, 'target-icon'))
+  prev.setAttribute('aria-label', 'Previous exercise')
+  const next = h('div', 'target')
+  next.append(icon(ChevronRight, 'target-icon'))
+  next.setAttribute('aria-label', 'Next exercise')
+  const nav = h('div', 'navrow')
+  nav.append(prev, dots, next)
   const pill = gesturePill(ThumbsUp, '', 'thumbsUp')
   const pills = h('div', 'pills')
   pills.append(pill)
-  el.append(top, carousel, dots, pills)
+  el.append(top, carousel, nav, pills)
 
   const draw = () => {
     const x = exercises[index]
@@ -75,21 +84,33 @@ export const pick = (go: (id: string) => void, back: () => void): Screen => {
     speak([`${x.name}.`, `Face the phone ${x.face === 'Front' ? 'straight on' : 'side on'}.`], orb).then(() => go('03'))
   }
 
-  // Point and hold: arms after 300 ms of stillness, fills over 2 s; any swipe cancels.
+  // Point at the arrows: holding the cursor on one steps through the cards (slower than the number
+  // picker, one card at a time).
+  const point = pointer(() => ({ prev, next }), (id) => move(id === 'next' ? 1 : -1), { dwell: 600, repeat: 700 })
+
+  // Point and hold: arms after 300 ms of stillness, fills over 2 s. Only on the focused card: a
+  // pointing hand aimed at an arrow must never start the exercise.
   const pointAndHold = () => {
-    if (done || cards[index].classList.contains('is-dwelling')) return
+    if (done || !cursorOver(cards[index], 0) || cards[index].classList.contains('is-dwelling')) return
     cards[index].classList.add('is-dwelling')
     dwell = window.setTimeout(start, ARM_MS + DWELL_MS)
   }
 
   setFrame('listening')
   draw()
-  speak('Swipe to browse. Thumbs up to start.', orb)
+  speak('Point at the arrows to browse. Thumbs up to start.', orb)
 
   return {
     el,
     handle(e) {
+      if (e.type === 'hand') {
+        point.update()
+        // Moving off the card cancels a point-and-hold in progress.
+        if (cards[index].classList.contains('is-dwelling') && !cursorOver(cards[index], 24)) cancelDwell()
+        return
+      }
       if (e.type === 'gesture') {
+        // swipeL/R now only come from the Mac remote's arrow keys
         if (e.g === 'swipeL') move(1)
         if (e.g === 'swipeR') move(-1)
         if (e.g === 'thumbsUp') start()
