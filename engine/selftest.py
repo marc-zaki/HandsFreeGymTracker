@@ -165,6 +165,11 @@ for ex, make in EXERCISE.items():
     counts, faults, _ = play(frames(make, 5), ex)
     check(f"{ex:6s} x5", {k: v for k, v in counts.items() if v}, {ex: 5})
 
+print("== real MediaPipe 3D is poor: curls count when the 3D elbow stalls, push-ups need no 3D")
+stalled = [(lm, wl) for (lm, _), (_, wl) in zip(frames(EXERCISE["curl"], 5), frames(EXERCISE["curl"], 5, peak=0.75))]
+check("curl x5, 3D elbow stalls at 75 deg", play(stalled, "curl")[0]["curl"], 5)
+check("push-up x5, 3D stuck standing", play([(lm, standing()[1]) for lm, _ in frames(EXERCISE["pushup"], 5)], "pushup")[0]["pushup"], 5)
+
 print("== partial and one-sided movements do not count")
 check("curl, left arm only", play(frames(lambda s: standing(curl=(s, 0.0)), 4), "curl")[0]["curl"], 0)
 check("press, one arm only (right arm stays racked)", play(frames(lambda s: standing(press=0.0), 4), "press")[0]["press"], 0)

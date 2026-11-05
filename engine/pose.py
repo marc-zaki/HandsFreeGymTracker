@@ -53,10 +53,10 @@ NOSE, L_SH, R_SH, L_EL, R_EL, L_WR, R_WR = 0, 11, 12, 13, 14, 15, 16
 L_HIP, R_HIP, L_KN, R_KN, L_AN, R_AN = 23, 24, 25, 26, 27, 28
 
 
-def angle(a, b, c) -> float:
-    """Angle at b, in degrees, between b→a and b→c."""
-    v1 = (a.x - b.x, a.y - b.y)
-    v2 = (c.x - b.x, c.y - b.y)
+def angle(a, b, c, aspect: float = 1.0) -> float:
+    """Angle at b, in degrees, between b→a and b→c, in the image (aspect: frame height / width)."""
+    v1 = (a.x - b.x, (a.y - b.y) * aspect)
+    v2 = (c.x - b.x, (c.y - b.y) * aspect)
     cos = (v1[0] * v2[0] + v1[1] * v2[1]) / (math.hypot(*v1) * math.hypot(*v2) + 1e-9)
     return math.degrees(math.acos(max(-1.0, min(1.0, cos))))
 
@@ -111,12 +111,17 @@ class Reps:
     def update(self, lm, wl=None, aspect: float = 4 / 3):
         """Returns (rep_done, fault_kind_or_None). lm: image landmarks (positions, visibility);
         wl: world landmarks (3D joint angles). Without world landmarks, angles fall back to 2D."""
-        ang = (lambda a, b, c: angle3(wl[a], wl[b], wl[c])) if wl else (lambda a, b, c: angle(lm[a], lm[b], lm[c]))
+        flat = lambda a, b, c: angle(lm[a], lm[b], lm[c], aspect)
+        ang = (lambda a, b, c: angle3(wl[a], wl[b], wl[c])) if wl else flat
         self.last = {}  # the signal being watched, for --debug
         if self.exercise == "curl":
             # Both arms: curled means BOTH elbows bent, finished means BOTH back down. A one-arm
             # curl (or a hand waved in front of the camera) never completes a rep.
-            left, right = ang(L_SH, L_EL, L_WR), ang(R_SH, R_EL, R_WR)
+            # Facing the camera the forearm swings towards it, along the depth MediaPipe guesses
+            # worst: the 3D angle stalls around 60-90 deg. In the image the wrist rises to the
+            # shoulder and the angle closes, so an elbow counts as bent in whichever view sees it.
+            left = min(ang(L_SH, L_EL, L_WR), flat(L_SH, L_EL, L_WR))
+            right = min(ang(R_SH, R_EL, R_WR), flat(R_SH, R_EL, R_WR))
             self.last = {"elbowL": left, "elbowR": right}
             if not self.down and min(left, right) > 150:
                 self.rest_t = time.time()
@@ -145,11 +150,13 @@ class Reps:
         elif self.exercise == "pushup":
             # Only counts in a side-on plank (shoulders, hips and ankles roughly level), so standing
             # arm movements are never a push-up. The elbow angle comes from the arm the camera sees
-            # best (the near arm); down is below 100 degrees, back up is above 150.
+            # best (the near arm); down is below 100 degrees, back up is above 150. Measured in the
+            # image: side-on the arm bends in the image plane, and MediaPipe's 3D guess for a body
+            # lying down is poor.
             if not in_plank(lm):
                 self.down = False
                 return False, None
-            arms = [(sum(lm[i].visibility for i in joints), ang(*joints)) for joints in ((L_SH, L_EL, L_WR), (R_SH, R_EL, R_WR))]
+            arms = [(sum(lm[i].visibility for i in joints), flat(*joints)) for joints in ((L_SH, L_EL, L_WR), (R_SH, R_EL, R_WR))]
             a = max(arms)[1]
             self.last = {"elbow": a}
             if not self.down and a > 150:
