@@ -1,0 +1,14 @@
+# Engine (Python 3.11, conda env HCI_Project). Phase II:
+mediapipe
+opencv-python
+numpy
+dollarpy
+bleak
+# Phase IV:
+ultralytics        # YOLO11 (vision.py); downloads yolo11n.pt on first run
+deepface           # facial expression (face.py); downloads its emotion model on first run
+tf-keras           # needed by deepface with recent TensorFlow
+face_recognition   # face identification (face.py); needs dlib: `conda install -c conda-forge dlib` first
+pandas
+statsmodels        # ANOVA (Paper/experiments/anova.py)
+scipy

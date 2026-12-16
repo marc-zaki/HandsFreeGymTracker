@@ -1,0 +1,1023 @@
+diff --git a/.gitignore b/.gitignore
+index 303c47e..727149f 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -9,3 +9,8 @@ app/.cert/
+ engine/models/
+ __pycache__/
+ engine/templates/
++# Phase IV: personal data stays off GitHub
++engine/profiles/
++engine/faces/
++engine/templates_obj/
++*.pt
+diff --git a/app/src/cursor.ts b/app/src/cursor.ts
+index d71f3be..dae9dd2 100644
+--- a/app/src/cursor.ts
++++ b/app/src/cursor.ts
+@@ -8,7 +8,7 @@ let hideTimer = 0
+ let pos = { x: 0, y: 0 } // client pixels, smoothed
+ let seen = false
+ 
+-export type Hand = { x: number; y: number }
++export type Hand = { x: number; y: number; shape?: string | null }
+ 
+ export const moveCursor = (hand: Hand) => {
+   const f = frame().getBoundingClientRect()
+@@ -26,6 +26,7 @@ export const moveCursor = (hand: Hand) => {
+   }
+   el.style.transform = `translate(${pos.x}px, ${pos.y}px)`
+   el.classList.add('is-on')
++  el.classList.toggle('is-object', hand.shape === 'object') // Phase IV: the YOLO object moves it too
+   // No update for 0.5 s: the hand has gone.
+   clearTimeout(hideTimer)
+   hideTimer = window.setTimeout(hideCursor, 500)
+diff --git a/app/src/events.ts b/app/src/events.ts
+index fda5632..4efbcc6 100644
+--- a/app/src/events.ts
++++ b/app/src/events.ts
+@@ -14,7 +14,7 @@ export type AppEvent =
+     }
+   | { type: 'voice'; cmd: VoiceCmd }
+   | { type: 'voice:answer'; text: string; confidence: number }
+-  | { type: 'gesture'; g: Gesture }
++  | { type: 'gesture'; g: Gesture; src?: 'object' } // src "object": made with the tracked object (YOLO), not the hand
+   | { type: 'hand'; x: number; y: number; shape?: string | null } // palm position, 0..1 in the camera frame
+   | { type: 'distance'; m: number }
+   | { type: 'pose:still' }
+@@ -22,6 +22,26 @@ export type AppEvent =
+   | { type: 'move'; exercise: string } // reps of a different exercise than the selected one
+   | { type: 'fault'; kind: string }
+   | { type: 'bodyLost' }
++  // Phase IV
++  | { type: 'face:id'; name: string; confidence: number } // face identification ("unknown" if not enrolled)
++  | { type: 'emotion'; label: string; score: number } // DeepFace dominant emotion
++  | { type: 'gaze'; x: number; y: number; cell: number } // where on the screen the user looks; cell = row*3 + col (3 x 4)
++  | { type: 'object'; label: string; x: number; y: number; w: number; h: number; id: number } // YOLO tracked object
++  | { type: 'action'; source: 'object' | 'skeleton'; move: string | null; score: number } // $1 action recognition
++  | {
++      type: 'profile:loaded'
++      name: string
++      height: number
++      weight: number
++      returning: boolean
++      lastScreen: string
++      lastExercise: string
++      setsToday: number
++      totalSets: number
++      totalReps: number
++      heatmap: Record<string, number[]>
++    }
++  | { type: 'profile:deleted'; name: string }
+ 
+ const subs = new Set<(e: AppEvent) => void>()
+ 
+diff --git a/app/src/main.ts b/app/src/main.ts
+index e786b94..2559939 100644
+--- a/app/src/main.ts
++++ b/app/src/main.ts
+@@ -9,6 +9,7 @@ import { Volume2 } from 'lucide'
+ import { bargeIn, feedback, h, icon, setLog, unlockSound } from './ui'
+ import { startCamera } from './camera'
+ import { hideCursor, moveCursor } from './cursor'
++import { onEmotion, onGaze, onProfile, onScreen } from './adapt'
+ 
+ setLog(phoneLog)
+ import { login } from './screens/login'
+@@ -55,6 +56,7 @@ const show = (id: string) => {
+   hideCursor()
+   current?.leave?.()
+   current = screens[id](go, back)
++  onScreen(id, current.el) // Phase IV: save this screen's gaze heatmap, apply the stored one
+   frame.replaceChildren(current.el)
+   reportScreen(id)
+ }
+@@ -101,6 +103,11 @@ if (!isRemote) {
+       current?.handle(e)
+       return
+     }
++    // Phase IV signals that adapt every screen (adapt.ts); gaze arrives ~6 times a second.
++    if (e.type === 'gaze') return onGaze(e)
++    if (e.type === 'object' || e.type === 'action') return // used by the AR app and the study
++    if (e.type === 'emotion') onEmotion(e.label)
++    if (e.type === 'profile:loaded') onProfile(e)
+     if (e.type === 'voice' || e.type === 'voice:answer') bargeIn()
+     // An input "registered" if the screen visibly reacted; ignored inputs (a gesture mid-set)
+     // stay silent, which is feedback too.
+diff --git a/app/src/profile.ts b/app/src/profile.ts
+index 516cc11..2d091fe 100644
+--- a/app/src/profile.ts
++++ b/app/src/profile.ts
+@@ -12,6 +12,13 @@ export const profile = {
+   distance: 1, // metres from the phone, as last reported by the camera
+   sets: [] as SetResult[],
+   restEndsAt: 0,
++  // Phase IV
++  returning: false, // a stored profile was found at login
++  lastExercise: '',
++  setsToday: 0,
++  restTotal: 0, // seconds of the current rest (longer when the user looks tired or sad)
++  calm: false, // the user looked angry or frustrated: fewer spoken corrections
++  heatmap: {} as Record<string, number[]>, // stored gaze heatmap from earlier sessions
+ }
+ 
+ // The user must stand in this band for the whole body to be in view (Phase I, 03).
+diff --git a/app/src/screens/live.ts b/app/src/screens/live.ts
+index 3286a3c..a1f0fd8 100644
+--- a/app/src/screens/live.ts
++++ b/app/src/screens/live.ts
+@@ -1,7 +1,8 @@
+ import { ArrowDownToLine, MoveHorizontal, Pause, Shuffle } from 'lucide'
+ import type { Screen } from '../main'
+ import { exercises } from '../exercises'
+-import { faultInfo, profile, REST_S, ZONE, type RepMark } from '../profile'
++import { faultInfo, formScore, profile, REST_S, ZONE, type RepMark } from '../profile'
++import { sendProfile } from '../sim'
+ import { h, icon, micOrb, setFrame, speak } from '../ui'
+ 
+ // 04 · Live set. The rep count is the largest thing on screen; everything else can be missed.
+@@ -52,7 +53,8 @@ export const live = (go: (id: string) => void): Screen => {
+     band.className = `band is-${info.mark}`
+     band.replaceChildren(icon(kind === 'depth' ? ArrowDownToLine : MoveHorizontal, 'band-icon'), h('span', 'band-text', info.label))
+     setFrame(info.mark === 'fault' ? 'fault' : 'adjust')
+-    speak(info.say, orb)
++    // Phase IV: if the user looked frustrated, corrections are shown but not spoken.
++    if (!profile.calm) speak(info.say, orb)
+   }
+ 
+   // DollarPy saw reps of another exercise: say so instead of silently not counting them.
+@@ -106,7 +108,11 @@ export const live = (go: (id: string) => void): Screen => {
+     finished = true
+     const tempo = times.length > 1 ? (times[times.length - 1] - times[0]) / 1000 / (times.length - 1) : 0
+     profile.sets.push({ exercise: x.id, reps: marks, faults, tempo, moves })
+-    profile.restEndsAt = Date.now() + REST_S * 1000
++    const restS = profile.restTotal || REST_S // longer when the user looked tired (adapt.ts)
++    profile.restTotal = restS
++    profile.restEndsAt = Date.now() + restS * 1000
++    // Phase IV: Update the profile with this set (CRUD), so progress is remembered.
++    sendProfile({ op: 'update', name: profile.name, set: { exercise: x.id, reps: marks, faults, moves, tempo: Math.round(tempo * 10) / 10, form: formScore(marks) } })
+     setFrame('ready')
+     speak('Set done. Rest.', orb)
+     setTimeout(() => go('05'), 900)
+diff --git a/app/src/screens/login.ts b/app/src/screens/login.ts
+index 21ad136..e369764 100644
+--- a/app/src/screens/login.ts
++++ b/app/src/screens/login.ts
+@@ -1,11 +1,15 @@
+-import { Bluetooth, ChevronLeft, ChevronRight, Smartphone, ThumbsDown, ThumbsUp } from 'lucide'
++import { Bluetooth, ChevronLeft, ChevronRight, ScanFace, Smartphone, ThumbsDown, ThumbsUp } from 'lucide'
+ import type { Screen } from '../main'
+ import { pointer } from '../cursor'
+ import { profile } from '../profile'
+ import { addRecorded, gesturePill, h, icon, micOrb, setFrame, speak } from '../ui'
++import { sendProfile } from '../sim'
+ 
+ // 00 · Login. The engine finds phones over Bluetooth and offers the closest; with several in range
+ // the user points at the ◀ ▶ arrows to reach the right person. Confirmed hands-free.
++// Phase IV: identity from BOTH Bluetooth and the face (engine/face.py). When the face matches the
++// phone's owner the user is logged in with no gesture at all; when it does not, a thumbs up is
++// needed. With no phone in range, a known face alone is offered (and needs a thumbs up).
+ export const login = (go: (id: string) => void): Screen => {
+   const el = h('section', 'screen near login')
+   const orb = micOrb()
+@@ -23,6 +27,26 @@ export const login = (go: (id: string) => void): Screen => {
+   const REJECT_MS = 30_000
+   const rejected = new Map<string, number>()
+   let nav: Record<string, HTMLElement> = {}
++  let face = { name: '', at: 0, conf: 0, streak: 0 } // the latest face the camera recognised
++  let faceBadge: HTMLElement | null = null
++  const FACE_FRESH_MS = 3000
++  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
++
++  // Show what the face check says about the person on screen; log in if face and phone agree.
++  const checkFace = () => {
++    if (!found || !faceBadge || locked) return
++    const fresh = Date.now() - face.at < FACE_FRESH_MS
++    if (!fresh) {
++      faceBadge.className = 'facecheck'
++      faceBadge.replaceChildren(icon(ScanFace, 'icon-inline'), document.createTextNode('Look at the phone'))
++      return
++    }
++    const match = same(face.name, found.name)
++    faceBadge.className = match ? 'facecheck is-match' : 'facecheck is-mismatch'
++    const text = match ? 'Face matches' : face.name === 'unknown' ? 'Face not recognised' : `Face looks like ${face.name}`
++    faceBadge.replaceChildren(icon(ScanFace, 'icon-inline'), document.createTextNode(text))
++    if (match && found.mac !== 'face') answer(true) // phone + face agree: hands-free login
++  }
+   const point = pointer(() => nav, (id) => browse(id === 'next' ? 1 : -1), { dwell: 600, repeat: 900 })
+ 
+   const searching = () => {
+@@ -52,7 +76,8 @@ export const login = (go: (id: string) => void): Screen => {
+     device.append(icon(Smartphone, 'icon-inline'), document.createTextNode(f.device))
+     const pills = h('div', 'pills')
+     pills.append(gesturePill(ThumbsUp, 'Yes', 'thumbsUp'), gesturePill(ThumbsDown, 'No', 'thumbsDown'))
+-    const parts: HTMLElement[] = [h('h1', 't-title', 'Is this you?'), name, device]
++    faceBadge = h('p', 'facecheck')
++    const parts: HTMLElement[] = [h('h1', 't-title', 'Is this you?'), name, device, faceBadge]
+     // Several phones in range: closest first, point at the arrows for the others.
+     nav = {}
+     if (people.length > 1) {
+@@ -72,6 +97,7 @@ export const login = (go: (id: string) => void): Screen => {
+     }
+     body.replaceChildren(...parts, pills)
+     speak([`Is this you, ${f.name}?`, ...(index === 0 ? ['Say yes, or give a thumbs up.'] : [])], orb)
++    checkFace()
+   }
+ 
+   const browse = (d: 1 | -1) => {
+@@ -89,7 +115,10 @@ export const login = (go: (id: string) => void): Screen => {
+       setFrame('ready')
+       profile.name = found.name
+       profile.device = found.device
+-      speak(`Welcome back, ${found.name}.`, orb).then(() => go('01'))
++      // Phase IV, CRUD Read/Create: the engine loads (or creates) this person's profile and answers
++      // with profile:loaded, which says whether setup can be skipped.
++      sendProfile({ op: 'login', name: found.name })
++      speak(`Welcome back, ${found.name}.`, orb).then(() => go(profile.returning && profile.height && profile.weight ? '02' : '01'))
+       return
+     }
+     rejected.set(found.mac, Date.now())
+@@ -111,6 +140,16 @@ export const login = (go: (id: string) => void): Screen => {
+     el,
+     handle(e) {
+       if (e.type === 'hand') return point.update()
++      if (e.type === 'face:id') {
++        face = { name: e.name, at: Date.now(), conf: e.confidence, streak: same(e.name, face.name) ? face.streak + 1 : 1 }
++        // No phone in range: a known face seen 3 times in a row is offered on its own.
++        if (!found && e.name !== 'unknown' && face.streak >= 3) {
++          people = [{ name: e.name, device: 'Recognised by face', mac: 'face' }]
++          index = 0
++          return ask(people[0])
++        }
++        return checkFace()
++      }
+       if (e.type === 'login:found' && !found) {
+         people = (e.nearby?.length ? e.nearby : [e]).filter((p) => Date.now() - (rejected.get(p.mac) ?? 0) > REJECT_MS)
+         if (!people.length) return
+diff --git a/app/src/screens/rest.ts b/app/src/screens/rest.ts
+index 5e94c70..4de39e7 100644
+--- a/app/src/screens/rest.ts
++++ b/app/src/screens/rest.ts
+@@ -31,11 +31,12 @@ export const rest = (go: (id: string) => void): Screen => {
+   const tick = () => {
+     left = Math.max(0, Math.ceil((profile.restEndsAt - Date.now()) / 1000))
+     secs.textContent = String(left)
+-    fill.style.strokeDashoffset = String(C * (1 - left / REST_S))
++    fill.style.strokeDashoffset = String(C * (1 - Math.min(1, left / (profile.restTotal || REST_S))))
+     if (left === 0) end()
+   }
+   const end = () => {
+     clearInterval(timer)
++    profile.restTotal = 0 // the longer rest was for this set only
+     chime(1040)
+     go('03b')
+   }
+@@ -43,7 +44,7 @@ export const rest = (go: (id: string) => void): Screen => {
+   setFrame('listening')
+   const timer = window.setInterval(tick, 250)
+   tick()
+-  if (profile.restEndsAt - Date.now() > (REST_S - 2) * 1000) speak(['Rest.', String(formScore(set?.reps ?? [])), 'percent form.'], orb)
++  if (profile.restEndsAt - Date.now() > ((profile.restTotal || REST_S) - 2) * 1000) speak(['Rest.', String(formScore(set?.reps ?? [])), 'percent form.'], orb)
+ 
+   return {
+     el,
+diff --git a/app/src/screens/review.ts b/app/src/screens/review.ts
+index 588b3fc..7069749 100644
+--- a/app/src/screens/review.ts
++++ b/app/src/screens/review.ts
+@@ -3,6 +3,7 @@ import type { Screen } from '../main'
+ import { exercises, figure } from '../exercises'
+ import { FAR_AT, faultInfo, formScore, profile } from '../profile'
+ import { afterHold, gesturePill, h, icon, micOrb, setFrame, speak } from '../ui'
++import { sendProfile } from '../sim'
+ 
+ // 06 · Set review (NEAR). Scores, a skeleton replay (never video), and the reps that need attention.
+ // The flagged reps play one after another by themselves (nothing to steer), looping every 3 s;
+@@ -169,7 +170,8 @@ export const end = (go: (id: string) => void): Screen => {
+   }
+   stats.append(row('Sets', String(profile.sets.length)), row('Reps', String(all.length)), row('Form', `${formScore(all)}%`))
+   const pills = h('div', 'pills')
+-  pills.append(gesturePill(ThumbsUp, 'New workout', 'thumbsUp'))
++  const normalPills = () => pills.replaceChildren(gesturePill(ThumbsUp, 'New workout', 'thumbsUp'), gesturePill(ThumbsDown, 'Delete me', 'thumbsDown'))
++  normalPills()
+   el.append(top, h('h1', 't-title', 'Workout saved'), stats, pills)
+   setFrame('ready')
+   speak(`Workout saved, ${profile.name || 'nice work'}.`, orb)
+@@ -178,10 +180,38 @@ export const end = (go: (id: string) => void): Screen => {
+     profile.sets = []
+     go('02')
+   }
++  // Phase IV, CRUD Delete: thumbs down asks, a second thumbs down deletes the stored profile;
++  // thumbs up (or nothing for 6 s) keeps it.
++  let deleting = false
++  let undo = 0
++  const askDelete = () => {
++    deleting = true
++    pills.replaceChildren(gesturePill(ThumbsDown, 'Delete', 'thumbsDown'), gesturePill(ThumbsUp, 'Keep', 'thumbsUp'))
++    setFrame('adjust')
++    speak('Delete your profile? Thumbs down again to delete.', orb)
++    undo = window.setTimeout(keep, 6000)
++  }
++  const keep = () => {
++    deleting = false
++    clearTimeout(undo)
++    normalPills()
++    setFrame('ready')
++  }
++  const remove = () => {
++    clearTimeout(undo)
++    sendProfile({ op: 'delete', name: profile.name })
++    Object.assign(profile, { name: '', device: '', height: 0, weight: 0, exercise: '', sets: [], returning: false, heatmap: {} })
++    setFrame('ready')
++    speak('Profile deleted.', orb).then(() => go('00'))
++  }
+   return {
+     el,
+     handle(e) {
+-      if ((e.type === 'gesture' && e.g === 'thumbsUp') || (e.type === 'voice' && e.cmd === 'yes' && orb.state === 'listening')) again()
++      const yes = (e.type === 'gesture' && e.g === 'thumbsUp') || (e.type === 'voice' && e.cmd === 'yes' && orb.state === 'listening')
++      const no = (e.type === 'gesture' && e.g === 'thumbsDown') || (e.type === 'voice' && e.cmd === 'no' && orb.state === 'listening')
++      if (deleting) return yes ? keep() : no ? remove() : undefined
++      if (yes) again()
++      else if (no) askDelete()
+     },
+     leave: () => window.speechSynthesis?.cancel(),
+   }
+diff --git a/app/src/screens/setup.ts b/app/src/screens/setup.ts
+index cd05fef..11d46e4 100644
+--- a/app/src/screens/setup.ts
++++ b/app/src/screens/setup.ts
+@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, CircleAlert, Smartphone, ThumbsDown, ThumbsUp }
+ import type { Screen } from '../main'
+ import { pointer } from '../cursor'
+ import { profile } from '../profile'
++import { sendProfile } from '../sim'
+ import { gesturePill, h, icon, micOrb, setFrame, speak } from '../ui'
+ 
+ // 01 · Setup and 01b · Not understood. One question at a time; the value that will be saved is the
+@@ -170,7 +171,11 @@ export const setup = (go: (id: string) => void): Screen => {
+       i++
+       misses = 0
+       if (i < steps.length) ask()
+-      else go('02')
++      else {
++        // Phase IV: Update in the profile store, so a returning user skips setup.
++        sendProfile({ op: 'update', name: profile.name, height: profile.height, weight: profile.weight })
++        go('02')
++      }
+     }, 650)
+   }
+ 
+diff --git a/app/src/sim.ts b/app/src/sim.ts
+index fdd3706..9d33ded 100644
+--- a/app/src/sim.ts
++++ b/app/src/sim.ts
+@@ -49,6 +49,12 @@ const keys: [string, string, string, AppEvent][] = [
+   ['Body', 'f', 'Fault: knees in', { type: 'fault', kind: 'kneesOut' }],
+   ['Body', 'w', 'Warning: too shallow', { type: 'fault', kind: 'depth' }],
+   ['Body', 'l', 'Leave the frame', { type: 'bodyLost' }],
++  ['Phase IV', 'z', 'Face: Marc', { type: 'face:id', name: 'Marc', confidence: 0.62 }],
++  ['Phase IV', 'e', 'Emotion: happy', { type: 'emotion', label: 'happy', score: 0.9 }],
++  ['Phase IV', 't', 'Emotion: sad', { type: 'emotion', label: 'sad', score: 0.8 }],
++  ['Phase IV', '5', 'Emotion: angry', { type: 'emotion', label: 'angry', score: 0.8 }],
++  ['Phase IV', '6', 'Object raised (confirm)', { type: 'gesture', g: 'thumbsUp', src: 'object' }],
++  ['Phase IV', '7', 'Gaze heatmap on/off', { type: 'gaze', x: -1, y: -1, cell: -1 }],
+ ]
+ 
+ const keyLabel = (k: string) => ({ ' ': 'Space', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' })[k] ?? k.toUpperCase()
+@@ -64,6 +70,9 @@ const fireBack = () => (isRemote ? relay?.send('sim:back') : back())
+ // Phone → dev server log, so problems on the real device can be read on the Mac.
+ export const phoneLog = (msg: string) => relay?.send('sim:log', msg)
+ 
++// Phase IV: profile CRUD messages to the engine's profile store (engine/profiles.py).
++export const sendProfile = (msg: Record<string, unknown>) => relay?.send('sim:profile', msg)
++
+ // The phone tells the remote which screen it is on.
+ let screenId = ''
+ export const reportScreen = (id: string) => {
+diff --git a/app/src/styles.css b/app/src/styles.css
+index af402e2..30d9f67 100644
+--- a/app/src/styles.css
++++ b/app/src/styles.css
+@@ -725,3 +725,56 @@ kbd {
+   .xcard { padding: 14px 20px 18px; }
+   .figure { min-height: 80px; }
+ }
++
++/* ---------- Phase IV ---------- */
++/* Mood / profile message: a band across the top, one meaning per colour as everywhere else */
++.mood {
++  position: absolute;
++  left: calc(var(--edge) + 14px);
++  right: calc(var(--edge) + 14px);
++  top: calc(var(--edge) + 96px);
++  z-index: 12;
++  padding: 16px 20px;
++  border-radius: 18px;
++  font-size: 30px;
++  font-weight: 600;
++  line-height: 1.15;
++  text-align: center;
++  color: var(--onyx);
++  background: var(--cyan);
++  animation: screen-in 360ms var(--ease-out);
++}
++.mood.is-up { background: var(--green); }
++.mood.is-calm { background: var(--blue); color: var(--fg); }
++
++/* Gaze: the region looked at most (live), and the full heatmap (remote key 7) */
++.gazespot {
++  position: absolute;
++  z-index: 11;
++  pointer-events: none;
++  border: 4px dashed var(--cyan);
++  border-radius: 18px;
++  background: color-mix(in oklch, var(--cyan) 10%, transparent);
++  transition: left 300ms var(--ease-out), top 300ms var(--ease-out);
++}
++.gazemap { position: absolute; inset: 0; z-index: 13; pointer-events: none; }
++.gazemap-cell {
++  position: absolute;
++  display: grid;
++  place-items: center;
++  font: 600 28px var(--font-num);
++  color: var(--fg);
++  background: color-mix(in oklch, var(--red) calc(var(--heat) * 70%), transparent);
++  outline: 1px solid color-mix(in oklch, var(--fg) 15%, transparent);
++}
++/* Next session: controls move to where this person looks most */
++.gaze-top .topbar { order: -2; }
++.gaze-top .pills { order: -1; margin-top: 0; margin-bottom: auto; }
++
++/* The object (YOLO) moves the cursor too: square, so it reads differently from the hand */
++.cursor.is-object { border-radius: 16px; }
++
++/* Login: the face check beside the Bluetooth name */
++.facecheck { display: inline-flex; align-items: center; gap: 10px; margin: 4px 0 18px; font-size: 30px; color: var(--muted); }
++.facecheck.is-match { color: var(--green); }
++.facecheck.is-mismatch { color: var(--amber); }
+diff --git a/app/src/voice-lines.json b/app/src/voice-lines.json
+index 2149b62..9930ff9 100644
+--- a/app/src/voice-lines.json
++++ b/app/src/voice-lines.json
+@@ -1,150 +1,152 @@
+ [
+- "Sound on.",
+- "Is this you, Marc?",
+- "Say yes, or give a thumbs up.",
+- "Welcome back, Marc.",
+- "What's your name?",
+- "How tall are you?",
+- "What do you weigh?",
+- "I didn't catch that.",
+- "Just say your first name.",
+- "Just say the number, in centimetres.",
+- "Just say the number, in kilos.",
+- "kilos, right?",
+- "centimetres, right?",
+- "right?",
+- "Marc",
+- "178",
+- "74.5",
+- "Point to pick the number instead.",
+- "Bicep curl.",
+- "Squat.",
+- "Shoulder press.",
+- "Push-up.",
+- "Face the phone straight on.",
+- "Face the phone side on.",
+- "One step back.",
+- "Step in a little.",
+- "Hold still.",
+- "Push your knees out.",
+- "Go a little lower.",
+- "Paused. Step back in to continue.",
+- "Go.",
+- "Set done. Rest.",
+- "Rest.",
+- "percent form.",
+- "rep needs attention.",
+- "reps need attention.",
+- "Every rep was clean.",
+- "End the workout? Thumbs up to end.",
+- "Workout saved, Marc.",
+- "Workout saved, nice work.",
+- "0",
+- "1",
+- "2",
+- "3",
+- "4",
+- "5",
+- "6",
+- "7",
+- "8",
+- "9",
+- "10",
+- "11",
+- "12",
+- "13",
+- "14",
+- "15",
+- "16",
+- "17",
+- "18",
+- "19",
+- "20",
+- "21",
+- "22",
+- "23",
+- "24",
+- "25",
+- "26",
+- "27",
+- "28",
+- "29",
+- "30",
+- "31",
+- "32",
+- "33",
+- "34",
+- "35",
+- "36",
+- "37",
+- "38",
+- "39",
+- "40",
+- "41",
+- "42",
+- "43",
+- "44",
+- "45",
+- "46",
+- "47",
+- "48",
+- "49",
+- "50",
+- "51",
+- "52",
+- "53",
+- "54",
+- "55",
+- "56",
+- "57",
+- "58",
+- "59",
+- "60",
+- "61",
+- "62",
+- "63",
+- "64",
+- "65",
+- "66",
+- "67",
+- "68",
+- "69",
+- "70",
+- "71",
+- "72",
+- "73",
+- "74",
+- "75",
+- "76",
+- "77",
+- "78",
+- "79",
+- "80",
+- "81",
+- "82",
+- "83",
+- "84",
+- "85",
+- "86",
+- "87",
+- "88",
+- "89",
+- "90",
+- "91",
+- "92",
+- "93",
+- "94",
+- "95",
+- "96",
+- "97",
+- "98",
+- "99",
+- "100",
+- "That looks like a squat.",
+- "That looks like a curl.",
+- "That looks like a press.",
+- "Swipe up or down. Thumbs up when it is right.",
+- "Point at the arrows. Thumbs up when it is right.",
+- "That looks like a push-up.",
+- "Point at the arrows to browse. Thumbs up to start."
++  "Sound on.",
++  "Is this you, Marc?",
++  "Say yes, or give a thumbs up.",
++  "Welcome back, Marc.",
++  "What's your name?",
++  "How tall are you?",
++  "What do you weigh?",
++  "I didn't catch that.",
++  "Just say your first name.",
++  "Just say the number, in centimetres.",
++  "Just say the number, in kilos.",
++  "kilos, right?",
++  "centimetres, right?",
++  "right?",
++  "Marc",
++  "178",
++  "74.5",
++  "Point to pick the number instead.",
++  "Bicep curl.",
++  "Squat.",
++  "Shoulder press.",
++  "Push-up.",
++  "Face the phone straight on.",
++  "Face the phone side on.",
++  "One step back.",
++  "Step in a little.",
++  "Hold still.",
++  "Push your knees out.",
++  "Go a little lower.",
++  "Paused. Step back in to continue.",
++  "Go.",
++  "Set done. Rest.",
++  "Rest.",
++  "percent form.",
++  "rep needs attention.",
++  "reps need attention.",
++  "Every rep was clean.",
++  "End the workout? Thumbs up to end.",
++  "Workout saved, Marc.",
++  "Workout saved, nice work.",
++  "0",
++  "1",
++  "2",
++  "3",
++  "4",
++  "5",
++  "6",
++  "7",
++  "8",
++  "9",
++  "10",
++  "11",
++  "12",
++  "13",
++  "14",
++  "15",
++  "16",
++  "17",
++  "18",
++  "19",
++  "20",
++  "21",
++  "22",
++  "23",
++  "24",
++  "25",
++  "26",
++  "27",
++  "28",
++  "29",
++  "30",
++  "31",
++  "32",
++  "33",
++  "34",
++  "35",
++  "36",
++  "37",
++  "38",
++  "39",
++  "40",
++  "41",
++  "42",
++  "43",
++  "44",
++  "45",
++  "46",
++  "47",
++  "48",
++  "49",
++  "50",
++  "51",
++  "52",
++  "53",
++  "54",
++  "55",
++  "56",
++  "57",
++  "58",
++  "59",
++  "60",
++  "61",
++  "62",
++  "63",
++  "64",
++  "65",
++  "66",
++  "67",
++  "68",
++  "69",
++  "70",
++  "71",
++  "72",
++  "73",
++  "74",
++  "75",
++  "76",
++  "77",
++  "78",
++  "79",
++  "80",
++  "81",
++  "82",
++  "83",
++  "84",
++  "85",
++  "86",
++  "87",
++  "88",
++  "89",
++  "90",
++  "91",
++  "92",
++  "93",
++  "94",
++  "95",
++  "96",
++  "97",
++  "98",
++  "99",
++  "100",
++  "That looks like a squat.",
++  "That looks like a curl.",
++  "That looks like a press.",
++  "Swipe up or down. Thumbs up when it is right.",
++  "Point at the arrows. Thumbs up when it is right.",
++  "That looks like a push-up.",
++  "Point at the arrows to browse. Thumbs up to start.",
++  "Delete your profile? Thumbs down again to delete.",
++  "Profile deleted."
+ ]
+\ No newline at end of file
+diff --git a/app/vite.config.ts b/app/vite.config.ts
+index 2482dfa..36000ef 100644
+--- a/app/vite.config.ts
++++ b/app/vite.config.ts
+@@ -61,6 +61,8 @@ export default defineConfig({
+         const toHub = process.env.NO_BRIDGE ? () => {} : bridge(server)
+         server.ws.on('sim:frame', (data) => toHub({ kind: 'frame', ...data }))
+         server.ws.on('sim:screen', (data) => toHub({ kind: 'screen', ...data }))
++        // Phase IV: profile CRUD from the phone (login, set results, heatmap, delete) to engine/profiles.py
++        server.ws.on('sim:profile', (data) => toHub({ kind: 'profile', ...data }))
+       },
+     },
+   ],
+diff --git a/engine/hub.py b/engine/hub.py
+index 87a2612..0a5e9a2 100644
+--- a/engine/hub.py
++++ b/engine/hub.py
+@@ -2,11 +2,20 @@
+ 
+ Parts connect, say who they are in their first message, then exchange newline-delimited JSON:
+ 
+-  bridge     the Vite dev server; sends camera frames from the phone, receives events for it
+-  pose       MediaPipe + DollarPy; receives frames, sends events (distance, reps, faults...)
+-  bluetooth  device scanner; sends login events
++  bridge     the Vite dev server; sends camera frames and screen/profile updates from the phone, receives events
++  pose       MediaPipe Pose + hand gestures + DollarPy (skeleton)          receives frames
++  vision     YOLO object detection & tracking + DollarPy (objects)          receives frames
++  face       face identification + facial expression (DeepFace)            receives frames
++  gaze       MediaPipe Face Mesh iris → where on the screen the user looks  receives frames
++  bluetooth  BLE device scanner (login)
++  profiles   the user profile store (CRUD, progress, heatmaps)
++  study      the experiment logger (Phase IV user study)
++  unity      the AR app on the second laptop (mirrors the user)
++
++Every event from any part goes to the phone and to every listener; screen updates and the study's
++technique switch go to every part. JSON instead of the lab's pickle because the bridge is Node.
++HOST 0.0.0.0 so the Unity laptop on the same Wi-Fi can connect.
+ 
+-JSON instead of the lab's pickle because the bridge is Node, not Python.
+ Run:  ~/.conda/envs/HCI_Project/bin/python engine/hub.py
+ """
+ 
+@@ -14,10 +23,13 @@ import json
+ import socket
+ import threading
+ 
+-HOST, PORT = "127.0.0.1", 9000
++HOST, PORT = "0.0.0.0", 9000
++
++FRAME_PARTS = ("pose", "vision", "face", "gaze")  # parts that need the camera
++LISTENERS = ("unity", "profiles", "study")  # parts that need every event, as the phone does
+ 
+ clients: dict[str, socket.socket] = {}
+-last_screen: dict = {}  # replayed to parts that connect later
++last: dict[str, dict] = {}  # last screen and mode, replayed to parts that connect later
+ lock = threading.Lock()  # clients is shared between threads
+ 
+ 
+@@ -31,25 +43,37 @@ def send(role: str, msg: dict) -> None:
+             pass
+ 
+ 
++def to_all(msg: dict, but: str) -> None:
++    with lock:
++        roles = [r for r in clients if r != but]
++    for r in roles:
++        send(r, msg)
++
++
+ def route(role: str, msg: dict) -> None:
+     kind = msg.get("kind")
+-    if kind == "frame":  # phone camera → pose
+-        send("pose", msg)
+-    elif kind == "event":  # pose / bluetooth → phone
+-        if msg["event"].get("type") != "hand":  # the hand cursor is ~12 messages a second
++    if kind == "frame":  # phone camera → every part that watches it
++        for r in FRAME_PARTS:
++            send(r, msg)
++    elif kind == "event":  # any part → phone and listeners
++        if msg["event"].get("type") not in ("hand", "gaze", "object"):  # ~10 a second each
+             print(f"[{role}] {msg['event']}")
+         send("bridge", msg)
+-    elif kind == "screen":  # phone → pose and bluetooth, so they know which screen is active
+-        last_screen.update(msg)
+-        send("pose", msg)
+-        send("bluetooth", msg)
++        for r in LISTENERS:
++            if r != role:
++                send(r, msg)
++    elif kind in ("screen", "mode"):  # phone screen, or the study's technique → every part
++        last[kind] = msg
++        to_all(msg, but=role)
++    elif kind == "profile":  # phone → profile store (set results, height, weight, heatmap)
++        send("profiles", msg)
+ 
+ 
+ def handle(conn: socket.socket, addr) -> None:
+     role = "?"
+     buf = b""
+     try:
+-        while chunk := conn.recv(65536):
++        while chunk := conn.recv(1 << 20):
+             buf += chunk
+             while b"\n" in buf:
+                 line, buf = buf.split(b"\n", 1)
+@@ -59,8 +83,9 @@ def handle(conn: socket.socket, addr) -> None:
+                     with lock:
+                         clients[role] = conn
+                     print(f"{role} connected from {addr[0]}")
+-                    if last_screen and role != "bridge":
+-                        send(role, last_screen)
++                    if role != "bridge":
++                        for m in last.values():
++                            send(role, m)
+                     continue
+                 route(role, msg)
+     except (OSError, json.JSONDecodeError) as e:
+@@ -73,12 +98,22 @@ def handle(conn: socket.socket, addr) -> None:
+         print(f"{role} disconnected")
+ 
+ 
++def wifi_ip() -> str:
++    """This machine's address on the local network (what the Unity laptop types in)."""
++    try:
++        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
++            s.connect(("10.255.255.255", 1))  # no packet is sent; it only picks the outgoing interface
++            return s.getsockname()[0]
++    except OSError:
++        return "see System Settings > Wi-Fi > Details"
++
++
+ def main() -> None:
+     server = socket.socket()
+     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+     server.bind((HOST, PORT))
+-    server.listen(5)
+-    print(f"hub listening on {HOST}:{PORT}")
++    server.listen(10)
++    print(f"hub listening on port {PORT} (Unity connects to this Mac's Wi-Fi IP: {wifi_ip()})")
+     while True:
+         conn, addr = server.accept()
+         # One thread per part, so a slow part never blocks the others.
+diff --git a/engine/link.py b/engine/link.py
+index 7651204..b993ce4 100644
+--- a/engine/link.py
++++ b/engine/link.py
+@@ -1,10 +1,13 @@
+-"""Client side of the hub protocol, shared by pose.py and bluetooth_id.py."""
++"""Client side of the hub protocol, shared by every engine part."""
+ 
+ import json
++import os
+ import socket
+ import time
+ 
+-from hub import HOST, PORT
++from hub import PORT
++
++HUB_HOST = os.environ.get("HUB_HOST", "127.0.0.1")  # the parts run on the same Mac as the hub
+ 
+ 
+ class Link:
+@@ -16,7 +19,7 @@ class Link:
+     def _connect(self) -> socket.socket:
+         while True:
+             try:
+-                s = socket.create_connection((HOST, PORT))
++                s = socket.create_connection((HUB_HOST, PORT))
+                 s.sendall((json.dumps({"kind": "hello", "role": self.role}) + "\n").encode())
+                 print(f"{self.role}: connected to hub")
+                 return s
+@@ -24,9 +27,12 @@ class Link:
+                 print(f"{self.role}: hub not running, retrying…")
+                 time.sleep(1)
+ 
++    def send(self, msg: dict) -> None:
++        self.sock.sendall((json.dumps(msg) + "\n").encode())
++
+     def event(self, **event) -> None:
+-        """Send an app event (same contract as app/src/events.ts) to the phone."""
+-        self.sock.sendall((json.dumps({"kind": "event", "event": event}) + "\n").encode())
++        """Send an app event (same contract as app/src/events.ts) to the phone and the listeners."""
++        self.send({"kind": "event", "event": event})
+ 
+     def messages(self):
+         """Yield messages from the hub forever."""
+diff --git a/engine/pose.py b/engine/pose.py
+index 4f270d3..112b01e 100644
+--- a/engine/pose.py
++++ b/engine/pose.py
+@@ -346,7 +346,7 @@ def main() -> None:
+ 
+     link = Link("pose")
+     latest: dict = {}  # newest frame only: if processing falls behind, old frames are dropped
+-    state = {"screen": "", "exercise": "squat"}
++    state = {"screen": "", "exercise": "squat", "technique": "both"}
+     cond = threading.Condition()
+ 
+     def receive():
+@@ -358,6 +358,8 @@ def main() -> None:
+             elif msg["kind"] == "screen":
+                 state["screen"] = msg.get("id", "")
+                 state["exercise"] = msg.get("exercise") or "squat"
++            elif msg["kind"] == "mode":  # the study switches hand gestures off for the object condition
++                state["technique"] = msg.get("technique", "both")
+ 
+     threading.Thread(target=receive, daemon=True).start()
+ 
+@@ -401,7 +403,7 @@ def main() -> None:
+         result = landmarker.detect_for_video(image, ts)
+ 
+         # Hand gestures, near screens only.
+-        if state["screen"] in NEAR_SCREENS:
++        if state["screen"] in NEAR_SCREENS and state["technique"] != "object":
+             g = recognizer.recognize_for_video(image, ts)
+             label = g.gestures[0][0].category_name if g.gestures and g.gestures[0][0].score > 0.6 else None
+             # Palm centre (wrist + the four knuckles): steadier than the wrist alone.
+@@ -491,6 +493,8 @@ def main() -> None:
+                         move, score = moves.classify(seg)
+                         print(f"rep: {ex}, dollarpy says {move} ({score})")
+                         link.event(type="rep", move=move, score=score)
++                        # $1 action recognition on the skeleton (Phase IV), alongside the object's in vision.py
++                        link.event(type="action", source="skeleton", move=move, score=score)
+                 elif done:
+                     move, score = moves.classify(moves.segment(started))
+                     if move == ex and score > 0.5:
+diff --git a/engine/start.sh b/engine/start.sh
+index 26a55ae..749f5b2 100755
+--- a/engine/start.sh
++++ b/engine/start.sh
+@@ -1,12 +1,22 @@
+ #!/bin/sh
+-# Starts the engine: the hub (socket server), Bluetooth login, then pose tracking. Ctrl+C stops all.
+-#   sh engine/start.sh            (add --show to see the camera and skeleton on the Mac)
++# Starts the whole engine: the hub (socket server) and every part. Ctrl+C stops all.
++#   sh engine/start.sh                 everything
++#   sh engine/start.sh --show          also open the pose window (camera + skeleton)
++#   SKIP="gaze face" sh engine/start.sh    leave parts out (vision, face, gaze, bluetooth, profiles)
++#   OBJECTS=bottle MODEL=yolo11n.pt sh engine/start.sh   what YOLO tracks (custom: MODEL=best.pt OBJECTS=dumbbell)
++# The study logger runs in its own terminal:  python engine/study.py
+ PY="${PY:-$HOME/.conda/envs/HCI_Project/bin/python}"
+ cd "$(dirname "$0")"
++PIDS=""
++run() { case " $SKIP " in *" $1 "*) echo "skipping $1" ;; *) shift; "$PY" -u "$@" & PIDS="$PIDS $!" ;; esac }
++
+ "$PY" -u hub.py &
+-HUB=$!
++PIDS="$!"
+ sleep 1
+-"$PY" -u bluetooth_id.py &
+-BT=$!
+-trap 'kill $HUB $BT 2>/dev/null' EXIT INT TERM
++run bluetooth bluetooth_id.py
++run profiles profiles.py
++run vision vision.py --model "${MODEL:-yolo11n.pt}" --objects "${OBJECTS:-bottle}"
++run face face.py
++run gaze gaze.py
++trap 'kill $PIDS 2>/dev/null' EXIT INT TERM
+ "$PY" -u pose.py "$@"
