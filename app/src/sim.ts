@@ -64,6 +64,15 @@ const fireBack = () => (isRemote ? relay?.send('sim:back') : back())
 // Phone → dev server log, so problems on the real device can be read on the Mac.
 export const phoneLog = (msg: string) => relay?.send('sim:log', msg)
 
+// Profile CRUD: the phone asks engine/profiles.py to create/read, update or delete the user's profile.
+export type ProfileMsg =
+  | { op: 'login'; name: string }
+  | { op: 'update'; set?: object; height?: number; weight?: number; screen?: string; exercise?: string; heatmap?: object; mood?: string }
+  | { op: 'delete' }
+export const sendProfile = (msg: ProfileMsg) => {
+  if (!isRemote) relay?.send('sim:profile', msg)
+}
+
 // The phone tells the remote which screen it is on.
 let screenId = ''
 export const reportScreen = (id: string) => {

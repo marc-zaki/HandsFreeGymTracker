@@ -61,6 +61,7 @@ export default defineConfig({
         const toHub = process.env.NO_BRIDGE ? () => {} : bridge(server)
         server.ws.on('sim:frame', (data) => toHub({ kind: 'frame', ...data }))
         server.ws.on('sim:screen', (data) => toHub({ kind: 'screen', ...data }))
+        server.ws.on('sim:profile', (data) => toHub({ kind: 'profile', ...data }))
       },
     },
   ],

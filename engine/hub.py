@@ -2,9 +2,16 @@
 
 Parts connect, say who they are in their first message, then exchange newline-delimited JSON:
 
-  bridge     the Vite dev server; sends camera frames from the phone, receives events for it
-  pose       MediaPipe + DollarPy; receives frames, sends events (distance, reps, faults...)
+  bridge     the Vite dev server; sends camera frames + screen + profile messages from the phone,
+             receives events for it
+  pose       MediaPipe + DollarPy; camera part, sends events (distance, reps, faults...)
+  vision     YOLO object input; camera part
+  face       face identification + facial expression; camera part
+  gaze       gaze heatmap; camera part
   bluetooth  device scanner; sends login events
+  profiles   one JSON profile per person (CRUD); listener
+  study      operator tool for the experiment; listener, sends `mode`
+  unity      the AR scene on the other laptop; listener
 
 JSON instead of the lab's pickle because the bridge is Node, not Python.
 Run:  ~/.conda/envs/HCI_Project/bin/python engine/hub.py
@@ -14,11 +21,28 @@ import json
 import socket
 import threading
 
-HOST, PORT = "127.0.0.1", 9000
+HOST, PORT = "127.0.0.1", 9000  # where parts on THIS Mac connect
+BIND = "0.0.0.0"  # where the hub listens: the Unity laptop on the same Wi-Fi must reach it
+
+CAMERA_PARTS = ("pose", "vision", "face", "gaze")  # receive every camera frame
+EVENT_LISTENERS = ("bridge", "unity", "profiles", "study")  # receive every event
 
 clients: dict[str, socket.socket] = {}
-last_screen: dict = {}  # replayed to parts that connect later
-lock = threading.Lock()  # clients is shared between threads
+last: dict[str, dict] = {}  # last `screen` and `mode` message, replayed to parts that connect later
+lock = threading.Lock()  # clients and last are shared between threads
+
+
+def wifi_ip() -> str:
+    """The Mac's address on the Wi-Fi, for the Unity laptop. UDP connect sends nothing; it only
+    makes the OS pick the outgoing interface."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
 
 
 def send(role: str, msg: dict) -> None:
@@ -28,21 +52,32 @@ def send(role: str, msg: dict) -> None:
         try:
             conn.sendall((json.dumps(msg) + "\n").encode())
         except OSError:
-            pass
+            pass  # that part is gone; its own thread removes it
+
+
+def everyone_but(role: str) -> list[str]:
+    with lock:
+        return [r for r in clients if r != role]
 
 
 def route(role: str, msg: dict) -> None:
     kind = msg.get("kind")
-    if kind == "frame":  # phone camera → pose
-        send("pose", msg)
-    elif kind == "event":  # pose / bluetooth → phone
+    if kind == "frame":  # phone camera → every camera part
+        for r in CAMERA_PARTS:
+            send(r, msg)
+    elif kind == "event":  # a part → the phone and the listeners (never back to the sender)
         if msg["event"].get("type") != "hand":  # the hand cursor is ~12 messages a second
             print(f"[{role}] {msg['event']}")
-        send("bridge", msg)
-    elif kind == "screen":  # phone → pose and bluetooth, so they know which screen is active
-        last_screen.update(msg)
-        send("pose", msg)
-        send("bluetooth", msg)
+        for r in EVENT_LISTENERS:
+            if r != role:
+                send(r, msg)
+    elif kind in ("screen", "mode"):  # → every part, and remembered for late joiners
+        with lock:
+            last[kind] = msg
+        for r in everyone_but(role):
+            send(r, msg)
+    elif kind == "profile":  # phone → the profiles part only
+        send("profiles", msg)
 
 
 def handle(conn: socket.socket, addr) -> None:
@@ -58,12 +93,14 @@ def handle(conn: socket.socket, addr) -> None:
                     role = msg["role"]
                     with lock:
                         clients[role] = conn
+                        replay = list(last.values())
                     print(f"{role} connected from {addr[0]}")
-                    if last_screen and role != "bridge":
-                        send(role, last_screen)
+                    if role != "bridge":
+                        for m in replay:
+                            send(role, m)
                     continue
                 route(role, msg)
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, json.JSONDecodeError, KeyError) as e:
         print(f"{role}: {e}")
     finally:
         with lock:
@@ -73,16 +110,26 @@ def handle(conn: socket.socket, addr) -> None:
         print(f"{role} disconnected")
 
 
-def main() -> None:
+def make_server(port: int = PORT) -> socket.socket:
     server = socket.socket()
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    server.bind((HOST, PORT))
-    server.listen(5)
-    print(f"hub listening on {HOST}:{PORT}")
+    server.bind((BIND, port))
+    server.listen(10)
+    return server
+
+
+def serve(server: socket.socket) -> None:
     while True:
         conn, addr = server.accept()
         # One thread per part, so a slow part never blocks the others.
         threading.Thread(target=handle, args=(conn, addr), daemon=True).start()
+
+
+def main() -> None:
+    server = make_server()
+    print(f"hub listening on {BIND}:{PORT}")
+    print(f"Unity laptop: connect to {wifi_ip()}:{PORT}")
+    serve(server)
 
 
 if __name__ == "__main__":

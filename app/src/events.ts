@@ -22,6 +22,29 @@ export type AppEvent =
   | { type: 'move'; exercise: string } // reps of a different exercise than the selected one
   | { type: 'fault'; kind: string }
   | { type: 'bodyLost' }
+  // --- Phase IV ---
+  | { type: 'face:id'; name: string; confidence: number } // name 'unknown' if no match (Shahd)
+  | { type: 'emotion'; label: Emotion; score: number } // (Shahd)
+  | { type: 'gaze'; x: number; y: number; cell: number } // x,y 0..1; cell = row*3 + col on a 3x4 grid (Susanna)
+  | { type: 'object'; label: string; x: number; y: number; w: number; h: number; id: number } // YOLO (Muhammad)
+  | { type: 'action'; source: 'object' | 'skeleton'; move: string; score: number } // $1 / DollarPy (Muhammad)
+  | ({ type: 'profile:loaded' } & ProfileLoaded) // (Marc)
+
+export type Emotion = 'happy' | 'sad' | 'angry' | 'fear' | 'surprise' | 'disgust' | 'neutral'
+
+// What the profiles part (engine/profiles.py) sends the phone after login.
+export type ProfileLoaded = {
+  name: string
+  height: number | null
+  weight: number | null
+  returning: boolean // had a saved profile before this login
+  lastScreen: string | null
+  lastExercise: string | null
+  setsToday: number
+  totalSets: number
+  totalReps: number
+  heatmap: Record<string, number[]> // screen id -> 12 gaze counts (3 columns x 4 rows)
+}
 
 const subs = new Set<(e: AppEvent) => void>()
 
