@@ -9,3 +9,8 @@ app/.cert/
 engine/models/
 __pycache__/
 engine/templates/
+
+# Phase IV: personal data and models never go in git
+engine/profiles/
+engine/faces/
+engine/*.pt

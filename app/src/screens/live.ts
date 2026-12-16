@@ -1,7 +1,8 @@
 import { ArrowDownToLine, MoveHorizontal, Pause, Shuffle } from 'lucide'
 import type { Screen } from '../main'
 import { exercises } from '../exercises'
-import { faultInfo, profile, REST_S, ZONE, type RepMark } from '../profile'
+import { faultInfo, formScore, profile, REST_S, ZONE, type RepMark } from '../profile'
+import { sendProfile } from '../sim'
 import { h, icon, micOrb, setFrame, speak } from '../ui'
 
 // 04 · Live set. The rep count is the largest thing on screen; everything else can be missed.
@@ -106,6 +107,7 @@ export const live = (go: (id: string) => void): Screen => {
     finished = true
     const tempo = times.length > 1 ? (times[times.length - 1] - times[0]) / 1000 / (times.length - 1) : 0
     profile.sets.push({ exercise: x.id, reps: marks, faults, tempo, moves })
+    sendProfile({ op: 'update', set: { exercise: x.id, reps: marks, faults, formScore: formScore(marks), tempo, moves } })
     profile.restEndsAt = Date.now() + REST_S * 1000
     setFrame('ready')
     speak('Set done. Rest.', orb)

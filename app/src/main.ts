@@ -4,6 +4,7 @@ import '@fontsource/barlow-condensed/600.css'
 import '@fontsource/barlow-condensed/700.css'
 import './styles.css'
 import { on, type AppEvent } from './events'
+import { initAdapt } from './adapt'
 import { initSim, isRemote, phoneLog, reportScreen } from './sim'
 import { Volume2 } from 'lucide'
 import { bargeIn, feedback, h, icon, setLog, unlockSound } from './ui'
@@ -72,6 +73,7 @@ const back = () => {
 }
 window.addEventListener('keydown', (e) => e.key === 'Escape' && back())
 
+initAdapt()
 initSim(names)
 if (!isRemote) {
   const gate = h('button', 'soundgate')

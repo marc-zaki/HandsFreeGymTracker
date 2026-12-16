@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, CircleAlert, Smartphone, ThumbsDown, ThumbsUp }
 import type { Screen } from '../main'
 import { pointer } from '../cursor'
 import { profile } from '../profile'
+import { sendProfile } from '../sim'
 import { gesturePill, h, icon, micOrb, setFrame, speak } from '../ui'
 
 // 01 · Setup and 01b · Not understood. One question at a time; the value that will be saved is the
@@ -170,7 +171,10 @@ export const setup = (go: (id: string) => void): Screen => {
       i++
       misses = 0
       if (i < steps.length) ask()
-      else go('02')
+      else {
+        sendProfile({ op: 'update', height: profile.height, weight: profile.weight })
+        go('02')
+      }
     }, 650)
   }
 

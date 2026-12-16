@@ -2,6 +2,7 @@ import { CircleAlert, Play, ThumbsDown, ThumbsUp, TriangleAlert, Trophy } from '
 import type { Screen } from '../main'
 import { exercises, figure } from '../exercises'
 import { FAR_AT, faultInfo, formScore, profile } from '../profile'
+import { sendProfile } from '../sim'
 import { afterHold, gesturePill, h, icon, micOrb, setFrame, speak } from '../ui'
 
 // 06 · Set review (NEAR). Scores, a skeleton replay (never video), and the reps that need attention.
@@ -178,9 +179,22 @@ export const end = (go: (id: string) => void): Screen => {
     profile.sets = []
     go('02')
   }
+  // Delete (the D of CRUD): thumbs down once asks, a second time deletes the saved profile.
+  let downs = 0
+  const askDelete = () => {
+    if (++downs < 2) {
+      el.append(h('p', 't-body muted', 'Delete your saved profile? Thumbs down again to confirm.'))
+      return void speak('Delete your saved profile? Thumbs down again to confirm.', orb)
+    }
+    sendProfile({ op: 'delete' })
+    Object.assign(profile, { name: '', device: '', height: 0, weight: 0, exercise: '', sets: [] })
+    speak('Profile deleted.', orb).then(() => go('00'))
+  }
   return {
     el,
     handle(e) {
+      if ((e.type === 'gesture' && e.g === 'thumbsDown') || (e.type === 'voice' && e.cmd === 'no' && orb.state === 'listening'))
+        return askDelete()
       if ((e.type === 'gesture' && e.g === 'thumbsUp') || (e.type === 'voice' && e.cmd === 'yes' && orb.state === 'listening')) again()
     },
     leave: () => window.speechSynthesis?.cancel(),

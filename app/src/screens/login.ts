@@ -1,7 +1,9 @@
 import { Bluetooth, ChevronLeft, ChevronRight, Smartphone, ThumbsDown, ThumbsUp } from 'lucide'
 import type { Screen } from '../main'
 import { pointer } from '../cursor'
+import { forgetProfile, skipSetup, welcomeLines, whenLoaded } from '../adapt'
 import { profile } from '../profile'
+import { sendProfile } from '../sim'
 import { addRecorded, gesturePill, h, icon, micOrb, setFrame, speak } from '../ui'
 
 // 00 · Login. The engine finds phones over Bluetooth and offers the closest; with several in range
@@ -89,7 +91,12 @@ export const login = (go: (id: string) => void): Screen => {
       setFrame('ready')
       profile.name = found.name
       profile.device = found.device
-      speak(`Welcome back, ${found.name}.`, orb).then(() => go('01'))
+      forgetProfile()
+      sendProfile({ op: 'login', name: found.name }) // engine/profiles.py: create or read, then profile:loaded
+      speak(`Welcome back, ${found.name}.`, orb)
+        .then(() => whenLoaded(1200))
+        .then(() => (welcomeLines().length ? speak(welcomeLines(), orb) : undefined))
+        .then(() => go(skipSetup() ? '02' : '01'))
       return
     }
     rejected.set(found.mac, Date.now())
