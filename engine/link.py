@@ -24,9 +24,13 @@ class Link:
                 print(f"{self.role}: hub not running, retrying…")
                 time.sleep(1)
 
+    def send(self, msg: dict) -> None:
+        """Send any hub message, e.g. {"kind": "mode", "technique": "object"}."""
+        self.sock.sendall((json.dumps(msg) + "\n").encode())
+
     def event(self, **event) -> None:
         """Send an app event (same contract as app/src/events.ts) to the phone."""
-        self.sock.sendall((json.dumps({"kind": "event", "event": event}) + "\n").encode())
+        self.send({"kind": "event", "event": event})
 
     def messages(self):
         """Yield messages from the hub forever."""

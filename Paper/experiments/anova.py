@@ -6,13 +6,12 @@ Input: trials.csv, one row per user x technique x task:
 Each user's measures are averaged over the tasks, then compared across techniques with the user as the
 repeated factor. With two techniques F = t^2 of a paired t-test; a third technique (e.g. voice) works unchanged.
 
-Run:  python anova.py trials.csv        (pip install pandas statsmodels scipy)
+Run:  python anova.py trials.csv        (pip install pandas statsmodels)
 """
 
 import sys
 
 import pandas as pd
-from scipy import stats
 from statsmodels.stats.anova import AnovaRM
 
 df = pd.read_csv(sys.argv[1] if len(sys.argv) > 1 else "trials.csv")

@@ -346,7 +346,7 @@ def main() -> None:
 
     link = Link("pose")
     latest: dict = {}  # newest frame only: if processing falls behind, old frames are dropped
-    state = {"screen": "", "exercise": "squat"}
+    state = {"screen": "", "exercise": "squat", "technique": "both"}  # technique: study mode
     cond = threading.Condition()
 
     def receive():
@@ -358,6 +358,9 @@ def main() -> None:
             elif msg["kind"] == "screen":
                 state["screen"] = msg.get("id", "")
                 state["exercise"] = msg.get("exercise") or "squat"
+            elif msg["kind"] == "mode":  # the study logger: "gesture", "object" or "both"
+                state["technique"] = msg.get("technique", "both")
+                print(f"pose: technique = {state['technique']}")
 
     threading.Thread(target=receive, daemon=True).start()
 
@@ -400,8 +403,8 @@ def main() -> None:
         ts = int((now - t0) * 1000)
         result = landmarker.detect_for_video(image, ts)
 
-        # Hand gestures, near screens only.
-        if state["screen"] in NEAR_SCREENS:
+        # Hand gestures, near screens only, and not while the study tests object control alone.
+        if state["screen"] in NEAR_SCREENS and state["technique"] != "object":
             g = recognizer.recognize_for_video(image, ts)
             label = g.gestures[0][0].category_name if g.gestures and g.gestures[0][0].score > 0.6 else None
             # Palm centre (wrist + the four knuckles): steadier than the wrist alone.
