@@ -494,6 +494,8 @@ def main() -> None:
                         move, score = moves.classify(seg)
                         print(f"rep: {ex}, dollarpy says {move} ({score})")
                         link.event(type="rep", move=move, score=score)
+                        if move is not None:
+                            link.event(type="action", source="skeleton", move=move, score=score)
                 elif done:
                     move, score = moves.classify(moves.segment(started))
                     if move == ex and score > 0.5:
