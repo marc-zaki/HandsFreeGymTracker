@@ -201,5 +201,11 @@ for selected in EXERCISE:
 play(frames(EXERCISE["curl"], 3, peak=0.97), "curl", moves)
 check("selected curl doing curl: nothing flagged", play.wrong, [])
 
+print("== weighted exercises need the bottle in view")
+check("curl, bottle seen 0.5 s ago, counts", pose.holding_ok("curl", 99.5, 100.0), True)
+check("curl, no bottle for 5 s, ignored", pose.holding_ok("curl", 95.0, 100.0), False)
+check("curl, bottle never seen, ignored", pose.holding_ok("curl", -1e9, 100.0), False)
+check("squat never needs a bottle", pose.holding_ok("squat", -1e9, 100.0), True)
+
 print("\nALL GOOD" if ok else "\nFAILURES ABOVE")
 sys.exit(0 if ok else 1)

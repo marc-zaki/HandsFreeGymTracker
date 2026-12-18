@@ -72,6 +72,8 @@ def route(role: str, msg: dict) -> None:
         for r in EVENT_LISTENERS:
             if r != role:
                 send(r, msg)
+        if msg["event"].get("type") == "object":  # pose only needs to know a bottle is in view
+            send("pose", msg)
     elif kind in ("screen", "mode"):  # → every part, and remembered for late joiners
         with lock:
             last[kind] = msg

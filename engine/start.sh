@@ -22,6 +22,9 @@ sleep 1
 
 start bluetooth bluetooth_id.py   # login by phone
 start profiles profiles.py        # Marc: profile CRUD + progress memory
+# Weighted exercises need the bottle in view (pose.py); with no vision part there is nothing to see it.
+case " $SKIP " in *" vision "*) export NEED_OBJECT="" ;; esac
+[ -f vision.py ] || export NEED_OBJECT=""
 export MODEL="${MODEL:-yolo11n.pt}"
 export OBJECTS="${OBJECTS:-bottle}"
 start vision vision.py            # Muhammad: YOLO objects + $1

@@ -22,6 +22,7 @@ import argparse
 import base64
 import json
 import math
+import os
 import threading
 import time
 from pathlib import Path
@@ -47,6 +48,14 @@ GESTURE_MODEL = Path(__file__).parent / "models" / "gesture_recognizer.task"
 NEAR_SCREENS = {"00", "01", "02", "06", "end"}
 TEMPLATES = Path(__file__).parent / "templates"
 EXERCISES = ("squat", "curl", "press", "pushup")
+# Weighted exercises only count while YOLO (vision.py) saw the bottle/dumbbell in the last HOLD_S
+# seconds: an air curl is not a curl. start.sh empties this when the vision part is not running.
+NEED_OBJECT = {e for e in os.environ.get("NEED_OBJECT", "curl,press").split(",") if e}
+HOLD_S = 1.5
+
+
+def holding_ok(exercise: str, object_at: float, now: float) -> bool:
+    return exercise not in NEED_OBJECT or now - object_at <= HOLD_S
 
 # MediaPipe Pose landmark indices
 NOSE, L_SH, R_SH, L_EL, R_EL, L_WR, R_WR = 0, 11, 12, 13, 14, 15, 16
@@ -346,7 +355,7 @@ def main() -> None:
 
     link = Link("pose")
     latest: dict = {}  # newest frame only: if processing falls behind, old frames are dropped
-    state = {"screen": "", "exercise": "squat", "technique": "both"}  # technique: study mode
+    state = {"screen": "", "exercise": "squat", "technique": "both", "object_at": -1e9}  # technique: study mode
     cond = threading.Condition()
 
     def receive():
@@ -358,6 +367,8 @@ def main() -> None:
             elif msg["kind"] == "screen":
                 state["screen"] = msg.get("id", "")
                 state["exercise"] = msg.get("exercise") or "squat"
+            elif msg["kind"] == "event":  # vision.py's tracked object: the bottle is in view
+                state["object_at"] = time.time()
             elif msg["kind"] == "mode":  # the study logger: "gesture", "object" or "both"
                 state["technique"] = msg.get("technique", "both")
                 print(f"pose: technique = {state['technique']}")
@@ -487,7 +498,9 @@ def main() -> None:
                 if ex == selected:
                     if fault:  # the app ties a fault to the rep in progress, so it goes first
                         link.event(type="fault", kind=fault)
-                    if done:
+                    if done and not holding_ok(ex, state["object_at"], now):
+                        print(f"rep ignored: {ex} needs the bottle in view (none seen)")
+                    elif done:
                         seg = moves.segment(started)
                         if args.record:
                             moves.save(ex, seg)
