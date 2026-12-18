@@ -1,9 +1,12 @@
-# Engine (Python 3.11, conda env HCI_Project). Phase II:
+# Engine (Python 3.11+, conda env HCI_Lab). Phase II:
 mediapipe
 opencv-python
 numpy
 dollarpy
 bleak
+websockets
+sounddevice
+vosk              # voice.py (speech recognition)
 # Phase IV:
 ultralytics        # YOLO11 (vision.py); downloads yolo11n.pt on first run
 deepface           # facial expression (face.py); downloads its emotion model on first run
