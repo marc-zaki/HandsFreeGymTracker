@@ -167,6 +167,8 @@ export const setup = (go: (id: string) => void): Screen => {
     profile[s.key === 'name' ? 'name' : s.key] = (s.key === 'name' ? value : Number(value)) as never
     setFrame('ready')
     body.querySelector('.pill')?.classList.add('is-confirmed')
+    // New account (not logged in by Bluetooth): tell the engine who this is so profiles.py creates it.
+    if (s.key === 'name' && !profile.device) sendProfile({ op: 'login', name: profile.name })
     setTimeout(() => {
       i++
       misses = 0

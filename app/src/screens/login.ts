@@ -108,7 +108,12 @@ export const login = (go: (id: string) => void): Screen => {
         ask(people[index])
       }, 400)
     } else {
-      setTimeout(searching, 600)
+      // Nobody left to offer: this person is new, so create an account (setup asks the name).
+      setTimeout(() => {
+        profile.name = ''
+        profile.device = ''
+        go('01')
+      }, 600)
     }
   }
 
