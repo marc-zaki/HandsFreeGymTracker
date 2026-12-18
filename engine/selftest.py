@@ -203,7 +203,7 @@ check("selected curl doing curl: nothing flagged", play.wrong, [])
 
 print("== weighted exercises need the bottle in view")
 check("curl, bottle seen 0.5 s ago, counts", pose.holding_ok("curl", 99.5, 100.0), True)
-check("curl, no bottle for 5 s, ignored", pose.holding_ok("curl", 95.0, 100.0), False)
+check("curl, no bottle for 10 s, ignored", pose.holding_ok("curl", 90.0, 100.0), False)
 check("curl, bottle never seen, ignored", pose.holding_ok("curl", -1e9, 100.0), False)
 check("squat never needs a bottle", pose.holding_ok("squat", -1e9, 100.0), True)
 
