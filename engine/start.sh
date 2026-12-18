@@ -22,6 +22,8 @@ sleep 1
 
 start bluetooth bluetooth_id.py   # login by phone
 start profiles profiles.py        # Marc: profile CRUD + progress memory
+export MODEL="${MODEL:-yolo11n.pt}"
+export OBJECTS="${OBJECTS:-bottle}"
 start vision vision.py            # Muhammad: YOLO objects + $1
 start face face.py                # Shahd: face id + emotion
 start gaze gaze.py                # Susanna: gaze heatmap

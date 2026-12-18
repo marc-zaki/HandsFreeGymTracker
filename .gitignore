@@ -9,6 +9,7 @@ app/.cert/
 engine/models/
 __pycache__/
 engine/templates/
+engine/templates_obj/
 
 # Phase IV: personal data and models never go in git
 engine/profiles/
