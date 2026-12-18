@@ -11,12 +11,10 @@
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.17}
 \usepackage{url}
-% Phase IV placeholders: every \TBD must be replaced with measured values before submission.
-\newcommand{\TBD}[1][TBD]{\textcolor{red}{\textbf{[#1]}}}
 
 \begin{document}
 
-\title{Hands-Free Gym Tracker: A Touch-Free, Context-Aware Workout Assistant Using Pose Tracking, \$P Movement Classification and Bluetooth Identification}
+\title{Hands-Free Gym Tracker: A Touch-Free, Context-Aware Workout Assistant Using Pose Tracking, \$P Movement Classification, and Bluetooth and Face Identification}
 
 \author{
 \IEEEauthorblockN{Marc Sherif (240667), Muhammad Kandil (245629), Androws Remon (247131),\\ Shahd Maher (248847), Susanna Tharwat (248343)}
@@ -27,7 +25,7 @@ Project repository: \url{https://github.com/marc-zaki/HandsFreeGymTracker}}
 \maketitle
 
 \begin{abstract}
-Phones are a poor fit for the gym floor: hands are sweaty or holding a bar, and a screen is unreadable from the squat rack. We present the Hands-Free Gym Tracker, a phone application that is propped up and never touched. A progressive web app on the phone streams camera frames to a Python engine that tracks the skeleton with MediaPipe Pose, counts repetitions with angle-based state machines, flags form faults, classifies each repetition with the \$P point-cloud recognizer (DollarPy), recognises hand gestures, and identifies the user from their phone's Bluetooth Low Energy name. All parts communicate through a threaded TCP socket hub, and the interface changes its content according to distance, stillness, screen, identity and recognised movement. Because no recordings of real users exist yet, we evaluate the engine on a synthetic, ground-truth skeleton dataset with controlled noise and tempo. Without noise, all 30 functional checks pass and all four exercises are counted and classified without error. Counting stays exact for curl, press and push-up up to $\sigma=0.01$ of the frame width (about 5 px), while the squat counter loses 9--14\% of repetitions under noise. \$P classification falls from 100\% to 86\% and 52\% as noise grows. The socket hub adds a median of 0.37~ms per event and 2.0~ms per 30~KB frame. We then extend the system with YOLO object tracking, \$1 action recognition for objects and skeleton, face identification, emotion- and gaze-adaptive interfaces, AR objects in Unity, and a profile store, and evaluate hand-gesture against object-based control in a within-subjects study with five users analysed by repeated-measures ANOVA, alongside a heuristic evaluation. \TBD[Phase IV results to be added].
+Phones are a poor fit for the gym floor: hands are sweaty or holding a bar, and a screen is unreadable from the squat rack. We present the Hands-Free Gym Tracker, a phone application that is propped up and never touched. A progressive web app on the phone streams camera frames to a Python engine that tracks the skeleton with MediaPipe Pose, counts repetitions with angle-based state machines, flags form faults, classifies each repetition with the \$P point-cloud recognizer (DollarPy), recognises hand gestures and spoken commands, and identifies the user from their phone's Bluetooth Low Energy name. All parts communicate through a threaded TCP socket hub, and the interface changes its content according to distance, stillness, screen, identity and recognised movement. Because no recordings of real users exist yet, we evaluate the engine on a synthetic, ground-truth skeleton dataset with controlled noise and tempo. Without noise, all 34 functional checks pass and all four exercises are counted and classified without error. Counting stays exact for curl, press and push-up up to $\sigma=0.01$ of the frame width (about 5 px), while the squat counter loses 9--14\% of repetitions under noise. \$P classification falls from 100\% to 80\% and 50\% as noise grows. The socket hub adds a median of 0.37~ms per event and 2.0~ms per 30~KB frame. We then extend the system with offline speech recognition, YOLO object tracking (curls and presses count only while the training object is in view), \$1 action recognition, face identification, emotion- and gaze-aware interfaces, AR objects in Unity, and a per-user profile store. The Phase~IV components are verified by self-tests and integration runs on the development hardware; we report informal real-camera checks, including their failures, but have not yet collected participant data. The within-subjects comparison of gesture and object control and the heuristic evaluation are therefore specified as plans, without results.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -37,20 +35,21 @@ human--computer interaction, hands-free interaction, pose estimation, MediaPipe,
 \section{Introduction}
 Lifters who train without a coach typically use a phone to count repetitions, time rest and log weights, yet the gym context works against touch interaction: hands are occupied, chalked or sweaty, the user is often 2--3~m from the screen, and a distraction mid-lift is a safety risk. Most lifters also have no way to check their form.
 
-The Hands-Free Gym Tracker addresses this with three input channels that require no touch: body pose (repetitions, form, distance, stillness), hand gestures near the phone (point-and-hold, thumbs up/down, open palm) and voice commands. Phase~I of the project produced the interface design, a PACT analysis~\cite{benyon} and a survey instrument. This paper reports Phase~II: the working implementation and its evaluation. Our contributions are:
+The Hands-Free Gym Tracker addresses this with three input channels that require no touch: body pose (repetitions, form, distance, stillness), hand gestures near the phone (point-and-hold, thumbs up/down, open palm) and voice commands. Phase~I of the project produced the interface design, a PACT analysis~\cite{benyon} and a survey instrument. This paper reports Phase~II (the working implementation and its evaluation on synthetic data) and Phase~IV (multimodal and adaptive extensions). Our contributions are:
 \begin{itemize}
 \item a two-part architecture (phone UI, laptop sensing engine) connected through a threaded TCP socket hub with one JSON event contract;
 \item rep counting with hysteresis state machines over 3D joint angles, live form-fault detection and \$P-based movement classification that detects when the user performs a different exercise from the one selected;
 \item context-aware content that switches layout, accepted inputs and feedback based on distance, stillness, identity and the current activity;
-\item a reproducible experimental evaluation on a synthetic skeleton dataset, including robustness to landmark noise and tempo, and measured communication latency.
+\item a reproducible experimental evaluation on a synthetic skeleton dataset, including robustness to landmark noise and tempo, and measured communication latency;
+\item Phase~IV: offline voice commands, YOLO object tracking and an object-in-hand rule for weighted exercises, combined Bluetooth and face login, emotion-adaptive feedback, a gaze heatmap stored per user, AR objects and a profile store, together with a candid account of which parts were measured and which were not.
 \end{itemize}
 
 \section{Related Work}
-MediaPipe~\cite{mediapipe} provides on-device perception pipelines; its BlazePose model~\cite{blazepose} outputs 33 body landmarks in image and world (metric) coordinates, and MediaPipe Hands~\cite{mphands} underlies the gesture recogniser we use. Template-based recognisers from the ``\$-family'' classify strokes from very few examples without training: the \$1 recognizer~\cite{dollar1} handles single strokes, and the \$P recognizer~\cite{dollarp} treats a gesture as an unordered point cloud, which makes it independent of stroke order and direction. We apply \$P not to pen strokes but to the trajectories of body joints during one repetition. Text sizes follow the ANSI/HFES~100 minimum character height~\cite{hfes}, and the design analysis follows the PACT framework~\cite{benyon}.
+MediaPipe~\cite{mediapipe} provides on-device perception pipelines; its BlazePose model~\cite{blazepose} outputs 33 body landmarks in image and world (metric) coordinates, and MediaPipe Hands~\cite{mphands} underlies the gesture recogniser we use. Template-based recognisers from the ``\$-family'' classify strokes from very few examples without training: the \$1 recognizer~\cite{dollar1} handles single strokes, and the \$P recognizer~\cite{dollarp} treats a gesture as an unordered point cloud, which makes it independent of stroke order and direction. We apply \$P not to pen strokes but to the trajectories of body joints during one repetition. Phase~IV adds YOLO object detection~\cite{yolo}, face identification with dlib~\cite{dlib}, facial-expression analysis with DeepFace~\cite{deepface} and offline speech recognition with Vosk~\cite{vosk}. Text sizes follow the ANSI/HFES~100 minimum character height~\cite{hfes}, and the design analysis follows the PACT framework~\cite{benyon}.
 
 \section{System Design}
 \subsection{Architecture}
-Fig.~\ref{fig:arch} shows the system. The phone runs a progressive web app (Vite and TypeScript) with nine screens: Login, Voice setup, Not understood, Pick exercise, Step back, Ready, Live set, Rest and Set review. It streams the front camera as 480~px JPEG frames at 12 frames per second over a WebSocket to the Vite development server, which bridges to a TCP socket hub (\texttt{hub.py}). The hub accepts each part on its own thread, learns its role from a \texttt{hello} message and routes newline-delimited JSON: frames to the pose part, events to the phone, and the current screen to every part. Frames are processed and dropped; no video is stored.
+Fig.~\ref{fig:arch} shows the system. The phone runs a progressive web app (Vite and TypeScript) with nine screens: Login, Voice setup, Not understood, Pick exercise, Step back, Ready, Live set, Rest and Set review. It streams the front camera as 480~px JPEG frames at 12 frames per second over a WebSocket to the Vite development server, which bridges to a TCP socket hub (\texttt{hub.py}). The hub accepts each part on its own thread, learns its role from a \texttt{hello} message and routes newline-delimited JSON: frames to every camera part (pose and, in Phase~IV, vision, face and gaze), events to the phone and to the listeners (profiles, study logger, Unity), the phone's speaking state to the voice part, and the current screen to every part. Frames are processed and dropped; no video is stored.
 
 \begin{figure}[t]
 \centering
@@ -69,7 +68,7 @@ Fig.~\ref{fig:arch} shows the system. The phone runs a progressive web app (Vite
 \draw[arr] (bt.north) -- ++(0,3.5mm) -| ([xshift=3mm]hub.south);
 \draw[arr] (remote) -- node[left]{events} (phone);
 \end{tikzpicture}
-\caption{System architecture. All sensing runs on the laptop; the phone shows the interface and plays feedback. Every input reaches the UI as the same JSON event, whether real or simulated.}
+\caption{System architecture. All sensing runs on the laptop; the phone shows the interface and plays feedback. Every input reaches the UI as the same JSON event, whether real or simulated. The Phase~IV parts (vision, face, gaze, voice, profiles, study logger and Unity) connect to the hub in the same way as \texttt{pose.py} and are not drawn.}
 \label{fig:arch}
 \end{figure}
 
@@ -77,7 +76,7 @@ Fig.~\ref{fig:arch} shows the system. The phone runs a progressive web app (Vite
 The pose part runs MediaPipe Pose Landmarker (lite) on each frame. Joint angles are computed in 3D from the world landmarks, because a squat seen from the front barely changes in the image while the knees travel towards the camera. Each exercise is a two-threshold state machine; the gap between the thresholds (hysteresis) prevents jitter from double-counting:
 \begin{itemize}
 \item \textbf{Squat:} knee angle below $135^\circ$, then above $158^\circ$. Faults: \emph{knees out} (knees closer together than the ankles near the bottom, sent mid-rep) and \emph{depth} (never below $105^\circ$).
-\item \textbf{Curl:} both elbows below $55^\circ$, then both above $150^\circ$; a one-arm movement or a wave never counts.
+\item \textbf{Curl:} both elbows below $55^\circ$, then both above $135^\circ$; a one-arm movement or a wave never counts. The exit threshold was $150^\circ$ in the first version; it was lowered after a real user's resting elbow angles read $138$--$156^\circ$ at 2.5~m, so repetitions did not finish.
 \item \textbf{Press:} both wrists at least 0.85 torso lengths above the shoulders with extended elbows, then back below 0.55.
 \item \textbf{Push-up:} elbow below $100^\circ$, then above $150^\circ$, counted only in a side-on plank.
 \end{itemize}
@@ -109,6 +108,10 @@ Identity (BLE) & Name, greeting and profile of the logged-in user \\
 Movement class & ``Detected: \dots'' and ``Wrong move'' corrections \\
 Form fault & Red border, two-word label and spoken cue, one per rep \\
 Body lost & Set paused, counted reps kept \\
+Face (Phase~IV) & Login confirmed automatically when it agrees with Bluetooth; a mismatch needs a thumbs up \\
+Emotion & Encouragement, $+30$~s rest when sad or tired, fewer spoken corrections when frustrated \\
+Held object & Curls and presses count only while a bottle was seen in the last 8~s \\
+Gaze & Looked-at cell counted per screen into the profile heatmap \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -143,7 +146,7 @@ At the 480~px frame width the phone streams, $\sigma_i=0.01$ is about 5~px of ji
 \section{Experiments}
 All experiments run the engine's own code (\texttt{pose.py}, \texttt{hub.py}) unchanged; only the camera and MediaPipe are replaced by the generator. Five experiments were run:
 \begin{enumerate}
-\item[E1] \textbf{Functional self-test:} 30 pass/fail checks covering counting, cross-counting, partial movements, faults, classification and all 12 ``Wrong move'' pairs.
+\item[E1] \textbf{Functional self-test:} 34 pass/fail checks covering counting, cross-counting, partial movements, faults, classification, all 12 ``Wrong move'' pairs and the rule that curls and presses need the bottle in view.
 \item[E2] \textbf{Counting robustness:} the 3{,}000-rep counting set; metric: counted/true reps for the selected exercise; plus idle false positives and fault detection.
 \item[E3] \textbf{Classification:} \$P with $k\in\{1,3,5\}$ recorded templates per class, tested on 20 reps per class at random tempo and depth, under three noise levels.
 \item[E4] \textbf{Gesture timing:} 50 trials of a held thumbs up for 3~s with palm jitter $\sigma\in\{0,\dots,0.04\}$, plus 50 trials of a thumbs-up-shaped hand moving across the frame.
@@ -152,10 +155,10 @@ All experiments run the engine's own code (\texttt{pose.py}, \texttt{hub.py}) un
 
 \section{Results}
 \subsection{E1: Functional self-test}
-All 30 checks pass. Each exercise counts exactly 5 of 5 reps and no other detector counts them; one-arm curls, one-arm presses, half push-ups and 10~s of standing produce zero reps; shallow squats raise a depth warning on every rep and knees-in squats raise exactly one ``knees out'' per rep; with three templates per class, \$P labels every test rep correctly; and all 12 selected/performed pairs flag exactly the performed exercise, while doing the selected exercise flags nothing.
+All 34 checks pass (the 30 original checks plus four for the bottle rule). Each exercise counts exactly 5 of 5 reps and no other detector counts them; one-arm curls, one-arm presses, half push-ups and 10~s of standing produce zero reps; shallow squats raise a depth warning on every rep and knees-in squats raise exactly one ``knees out'' per rep; with three templates per class, \$P labels every test rep correctly; and all 12 selected/performed pairs flag exactly the performed exercise, while doing the selected exercise flags nothing.
 
 \subsection{E2: Counting robustness}
-Table~\ref{tab:count} and Fig.~\ref{fig:count} give counted reps out of 150 per cell.
+Table~\ref{tab:count} and Fig.~\ref{fig:count} give counted reps out of 150 per cell. After the curl exit threshold was lowered from $150^\circ$ to $135^\circ$ (Section~III-B), E1--E3 were re-run with the same seed; the tables below are the re-run, and the curl column is the one that changed.
 
 \begin{table}[t]
 \caption{Reps counted out of 150 (all tempos) for the selected exercise}
@@ -168,8 +171,8 @@ $\sigma_i$ & $\sigma_w$ (m) & Squat & Curl & Press & Push-up \\
 0 & 0 & 150 & 150 & 150 & 150 \\
 0.005 & 0.01 & 136 & 150 & 150 & 150 \\
 0.01 & 0.02 & 129 & 150 & 150 & 150 \\
-0.02 & 0.04 & 142 & 144 & 149 & 164 \\
-0.03 & 0.06 & 124 & 62 & 137 & 274 \\
+0.02 & 0.04 & 142 & 150 & 149 & 164 \\
+0.03 & 0.06 & 124 & 146 & 137 & 274 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -181,7 +184,7 @@ $\sigma_i$ & $\sigma_w$ (m) & Squat & Curl & Press & Push-up \\
  xtick={0,0.005,0.01,0.02,0.03}, xticklabels={0,0.005,0.01,0.02,0.03}, xticklabel style={/pgf/number format/fixed, font=\scriptsize}, yticklabel style={font=\scriptsize},
  scaled x ticks=false, ymin=0, ymax=200, legend style={font=\scriptsize, at={(0.02,0.03)}, anchor=south west, legend columns=2}, grid=major, grid style={gray!25}]
 \addplot+[mark=*] coordinates {(0,100)(0.005,90.7)(0.01,86.0)(0.02,94.7)(0.03,82.7)};
-\addplot+[mark=square*] coordinates {(0,100)(0.005,100)(0.01,100)(0.02,96.0)(0.03,41.3)};
+\addplot+[mark=square*] coordinates {(0,100)(0.005,100)(0.01,100)(0.02,100)(0.03,97.3)};
 \addplot+[mark=triangle*] coordinates {(0,100)(0.005,100)(0.01,100)(0.02,99.3)(0.03,91.3)};
 \addplot+[mark=diamond*] coordinates {(0,100)(0.005,100)(0.01,100)(0.02,109.3)(0.03,182.7)};
 \addplot[dashed, gray, domain=0:0.03] {100};
@@ -192,7 +195,7 @@ $\sigma_i$ & $\sigma_w$ (m) & Squat & Curl & Press & Push-up \\
 \label{fig:count}
 \end{figure}
 
-Curl, press and push-up are exact up to $\sigma_i=0.01$. At $\sigma_i=0.03$ the curl under-counts (41\%), because both elbows must pass both thresholds in the same rep and noise makes one of them miss, while the push-up over-counts (183\%), because noise around the single elbow angle crosses the $100^\circ$/$150^\circ$ band more than once per rep. The squat is the weakest detector: it already loses 9--14\% of reps at low noise. The misses concentrate at fast tempo: with $\sigma_i\le0.01$ it counts 127/150 reps at 1.0~s per rep, 139/150 at 1.5~s and 149/150 at 2.5~s, whereas curl, press and push-up count 150/150 at every tempo. We have not isolated the cause; a likely one is that the 3D knee angle uses the minimum of both legs, so world-coordinate noise can delay the return above $158^\circ$ past the short rest between fast reps.
+Curl, press and push-up are exact up to $\sigma_i=0.01$. With the original $150^\circ$ exit threshold the curl collapsed to 41\% at $\sigma_i=0.03$, because both elbows had to climb back above $150^\circ$ in the same rep; with $135^\circ$ it counts 146 of 150 (97\%). The cost is more cross-counting at high noise: with the press selected, the other detectors count 410 reps at $\sigma_i=0.03$ instead of 304 (unchanged at $\sigma_i\le0.01$). The push-up still over-counts (183\%), because noise around the single elbow angle crosses the $100^\circ$/$150^\circ$ band more than once per rep. The squat is the weakest detector: it already loses 9--14\% of reps at low noise. The misses concentrate at fast tempo: with $\sigma_i\le0.01$ it counts 127/150 reps at 1.0~s per rep, 139/150 at 1.5~s and 149/150 at 2.5~s, whereas curl, press and push-up count 150/150 at every tempo. We have not isolated the cause; a likely one is that the 3D knee angle uses the minimum of both legs, so world-coordinate noise can delay the return above $158^\circ$ past the short rest between fast reps.
 
 \textbf{Idle false positives.} Standing still for 60~s produced zero reps up to $\sigma_i=0.01$, but 47 squat reps at $\sigma_i=0.02$ and 51 squat plus 1 curl rep at $0.03$. Near $180^\circ$ an angle is very sensitive to perpendicular noise, so at these levels the noisy knee angle alone can fall below $135^\circ$.
 
@@ -216,7 +219,7 @@ $\sigma_i$ & Depth (shallow) & Knees out & Spurious (clean) \\
 \end{table}
 
 \subsection{E3: Movement classification}
-Table~\ref{tab:dollar} gives \$P accuracy on the reps that were counted (so totals differ slightly from 80). Without noise every configuration is 100\% correct, even with a single template. Under noise, three templates per class performed best at $\sigma_i=0.01$ (86.1\%), and five templates did not improve on three. Table~\ref{tab:conf} shows where the errors are: the press and push-up stay correct, while curls drift to ``press'' (both raise the wrists towards the shoulders) and squats are confused or left unclassified. At $\sigma_i=0.02$, 11 of 13 squat reps are unclassified, which in the app means no ``Wrong move'' is raised rather than a false one.
+Table~\ref{tab:dollar} gives \$P accuracy on the reps that were counted (so totals differ slightly from 80). Without noise every configuration is 100\% correct, even with a single template. Under noise, three templates per class performed best at $\sigma_i=0.01$ (79.7\%), and five templates did not improve on three. Table~\ref{tab:conf} shows where the errors are: the press and push-up stay correct, while most curls (14 of 20) are labelled ``press'' (both raise the wrists towards the shoulders). With the original $150^\circ$ threshold only 6 of 20 were, so lowering it, which cuts each repetition at a different moment, made this confusion worse; some squats are left unclassified. At $\sigma_i=0.02$, 11 of 13 squat reps are unclassified, which in the app means no ``Wrong move'' is raised rather than a false one.
 
 \begin{table}[t]
 \caption{\$P classification accuracy (correct / counted reps)}
@@ -226,9 +229,9 @@ Table~\ref{tab:dollar} gives \$P accuracy on the reps that were counted (so tota
 \toprule
 Templates per class & $\sigma_i=0$ & $\sigma_i=0.01$ & $\sigma_i=0.02$ \\
 \midrule
-1 & 80/80 (100\%) & 59/79 (74.7\%) & 36/85 (42.4\%) \\
-3 & 80/80 (100\%) & 68/79 (86.1\%) & 38/73 (52.1\%) \\
-5 & 80/80 (100\%) & 60/78 (76.9\%) & 40/76 (52.6\%) \\
+1 & 80/80 (100\%) & 55/79 (69.6\%) & 36/86 (41.9\%) \\
+3 & 80/80 (100\%) & 63/79 (79.7\%) & 37/74 (50.0\%) \\
+5 & 80/80 (100\%) & 55/78 (70.5\%) & 40/77 (51.9\%) \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -241,8 +244,8 @@ Templates per class & $\sigma_i=0$ & $\sigma_i=0.01$ & $\sigma_i=0.02$ \\
 \toprule
 True $\backslash$ predicted & Squat & Curl & Press & Push-up & None \\
 \midrule
-Squat & \textbf{15} & 2 & 0 & 0 & 2 \\
-Curl & 0 & \textbf{13} & 6 & 0 & 1 \\
+Squat & \textbf{17} & 0 & 0 & 0 & 2 \\
+Curl & 0 & \textbf{6} & 14 & 0 & 0 \\
 Press & 0 & 0 & \textbf{20} & 0 & 0 \\
 Push-up & 0 & 0 & 0 & \textbf{20} & 0 \\
 \bottomrule
@@ -271,86 +274,85 @@ Frame 30~KB, burst & 500 & 35.4~ms & 53.5~ms & 0 \\
 \end{table}
 
 \subsection{Performance of the proposed system}
-In summary, on noise-free input the engine meets its specification exactly: correct counts for all four exercises, no counts from partial or one-sided movements, reliable faults, perfect classification and correct ``Wrong move'' detection. Up to about 5~px of landmark jitter, curl, press and push-up counting remains exact and gestures fire on time, while the squat detector and \$P classification are the first components to degrade. Communication is not a bottleneck: hub latency is two to three orders of magnitude below the 83~ms frame interval. The full pipeline runs end to end on an iPhone and a MacBook, with voice recognition still simulated from a remote.
+In summary, on noise-free input the engine meets its specification exactly: correct counts for all four exercises, no counts from partial or one-sided movements, reliable faults, perfect classification and correct ``Wrong move'' detection. Up to about 5~px of landmark jitter, curl, press and push-up counting remains exact and gestures fire on time, while the squat detector and \$P classification are the first components to degrade. Communication is not a bottleneck: hub latency is two to three orders of magnitude below the 83~ms frame interval. The full pipeline runs end to end on an iPhone and a MacBook, with offline voice recognition (Section~\ref{sec:voice}) checked only on synthetic speech.
 
 
 \section{Phase IV: Multimodal and Adaptive Extensions}
-Phase~IV adds six capabilities to the Phase~II engine. Each runs as a part of the socket hub and emits JSON events in the same contract, so the interface treats them like any other input.
+Phase~IV adds seven capabilities to the Phase~II engine. Each runs as a part of the socket hub and emits JSON events in the same contract, so the interface treats them like any other input. The checks reported here were run on the development MacBook and phone and are informal (one or a few frames or utterances from team members); we say so where it matters.
 
 \subsection{User profiles and context-based content}
-Profiles are stored as JSON per user and support create (first login), read (every login), update (after every set: reps, form score, flagged reps) and delete. The last screen and step reached are saved, so a returning user resumes where they left off. The content shown is chosen from the user's identity and history, distance, emotion and gaze, following the context service in Scenario~1. \TBD[describe final profile fields and one example of resumed progress]
+Profiles are stored as one JSON file per person, written atomically (a temporary file is swapped in, so a crash cannot leave half a profile), and support create (first login), read (every login), update and delete (from the phone, or by command line). A profile holds the name, height and weight; the last screen, exercise, sets done and date; every set with its exercise, per-repetition marks, form score, faults and DollarPy verdicts; the gaze heatmap (screen $\rightarrow$ 12 counts); and counts of the facial expressions seen. At login the phone receives a summary and adapts: a returning user with a saved height and weight skips voice setup, the exercise picker opens on the last exercise, and a user who returns mid-workout is greeted with ``You were on set $n$ of \dots''. A thumbs down on the last phone offered at login creates a new account instead of returning to the Bluetooth search; the name is then given by voice.
 
 \subsection{Identification with Bluetooth and face}
-Login combines two signals: Bluetooth proposes the nearest phone owner, and face identification with the \texttt{face\_recognition} library confirms it against enrolled photos of the team. If the two disagree, the user confirms with a thumbs up. \TBD[threshold used; what happens with an unknown face]
+Login combines two signals. Bluetooth proposes the nearest phone owner. The face part compares the largest face in view, every 0.8~s on the login screen, with enrolled photos named after the phone owners, using 128-dimensional encodings from dlib~\cite{dlib}; a match is a distance below 0.5 (confidence is one minus the distance), otherwise the face is ``unknown''. If face and Bluetooth agree, the app shows ``Face matches'' and logs in without a gesture. If they disagree it shows ``Face looks like \dots'' or ``Face not recognised'' in amber and still requires a thumbs up, so a wrong login is never automatic. With no phone in range, a known face seen three times in a row is offered on its own, again confirmed by a thumbs up. The enrolled photos are the only face data kept; frames are discarded. Informal checks on frames from the development phone: the enrolled person was recognised from a close-up (confidence 0.86--0.91); no face was found at 2.5~m, which does not matter on the near login screen; the part halves each frame before detection, and at that size one JPEG-compressed close-up was missed; and rejection of a wrong person is covered only by a unit test with synthetic encodings.
+
+\subsection{Voice recognition}
+\label{sec:voice}
+Vosk's small English model runs offline on the laptop and listens to the laptop microphone. Recognised utterances become the events that the Mac remote previously simulated: a short list of commands (yes, no, back, pause, skip, done, next set) and free answers (names, numbers, exercise names). Spoken numbers are converted to digits (``one seventy eight'' becomes 178, ``seventy four point five'' becomes 74.5). Because the phone's speaker is next to the microphone, the phone tells the engine when it is speaking; the microphone is ignored then and for 0.7~s afterwards, so the app cannot answer its own ``say yes''. An informal check with seven phrases produced by macOS speech synthesis (one synthetic voice, no noise) recognised four as intended (yes, no, 178, 74.5); ``next set'', ``squat'' and the name ``Marc'' were heard as ``next said'', ``squad'' and ``Mark''. We added aliases for the first two; names remain error-prone, so the setup screen shows the name large for the user to reject. Accuracy with real speakers, accents or gym noise has not been measured.
 
 \subsection{Object detection, tracking and \$1 actions}
-YOLO11n, a descendant of YOLO~\cite{yolo}, detects and tracks the training object in each frame. COCO has no dumbbell class, so \TBD[custom model trained on N images / \texttt{bottle} used as a stand-in]. The tracked object's centre over one repetition forms a stroke, which DollarPy classifies against recorded templates, alongside the skeleton-based classifier of Section~III. Lifting the object also acts as a confirm or select input, the second interaction technique compared in Section~\ref{sec:study}.
+\label{sec:object}
+YOLO11n~\cite{yolo} detects and tracks the training object in each frame. COCO has no dumbbell class, so a \texttt{bottle} (a water bottle held like a dumbbell) is the stand-in; a custom model can be dropped in. The tracked object's centre over one repetition forms a stroke, which DollarPy classifies against recorded templates, alongside the skeleton-based classifier of Section~III. Raising the object and holding it still also acts as a confirm input (a quick sideways flick acts as a swipe), the second interaction technique of Section~\ref{sec:study}.
+
+Because an air curl is not a curl, weighted exercises require the object: the hub forwards each object detection to the pose part, and a curl or press repetition counts only if a bottle was seen in the previous 8~s; otherwise the repetition is ignored and the live screen says ``Hold the bottle''. Squat and push-up need no object, and the rule switches off when the vision part is not running. The 8~s window is a concession to detection quality. On one frame from the phone camera, with a clear plastic bottle held sideways at the hip about 2.5~m away, YOLO11n, s, m and l found no bottle at confidence $\ge0.15$ at input sizes up to 960 (YOLO11s found one at 0.10), whereas the same bottle held upright near the camera was tracked at about eight detections per second. A custom-trained model, an opaque or upright object, or a closer phone is needed for reliable use; this has not been quantified.
 
 \subsection{Facial expression and adaptive feedback}
-DeepFace estimates the dominant emotion about once per second on near screens. The interface adapts the gym content to it: encouragement and longer rest when the user looks sad or tired, a suggestion to add weight when happy, and a simpler screen with fewer corrections when frustrated. \TBD[final mapping and update rate]
+DeepFace~\cite{deepface} estimates the dominant of seven emotions about every 1.5~s on near screens and sends it when it changes or every 5~s. The interface maps it to gym-related feedback in a banner, one message at a time: happy, ``Feeling strong? Try $+2.5$~kg next set''; surprise, encouragement; sad or fear, supportive words and a 30~s longer rest; angry or disgust, a calming message and fewer spoken corrections (corrections stay on screen but the app speaks less); neutral changes nothing. No banner is shown during a live set. The Mac remote has keys that fake each emotion, so the demo does not depend on the face model. We have not measured the emotion model: on one frame of a person smiling widely it returned ``sad'' (0.83), and on a close-up of another it returned nothing. Emotion models are known to be unreliable on spontaneous expressions, in poor light and at a distance, and we expect the same in a gym.
 
-\subsection{Gaze heatmap and adaptive layout}
-Iris landmarks from MediaPipe Face Mesh, calibrated with a five-point step, map the user's gaze to a $3\times4$ grid over the screen. Hits per cell form a heatmap stored in the profile, and the interface \TBD[highlights the most-viewed region live / moves the primary control to it in the next session].
+\subsection{Gaze heatmap}
+Iris landmarks from MediaPipe Face Landmarker give a horizontal and a vertical eye ratio per frame. A percentile self-calibration (the 5th to 95th percentile of the user's own observed range) normalises them to $[0,1]$. This does not know where on the screen the user is looking, only how far along their own range they are, so it is not an absolute calibration. The result is smoothed and mapped to a cell of a $3\times4$ grid, with dwell and hysteresis against flicker. One sample is sent per processed frame (about 12 per second), so counts are proportional to the time spent looking; the profile part adds them per screen and writes them to disk in batches (every 5~s and on screen change, login and exit). In one development session this produced 733 samples on the exercise-picker screen (about one minute), 616 of them (84\%) in the two middle rows of the grid, and 125 on the login screen. We have no ground truth for where the user actually looked, so the accuracy of the cells is unknown. The heatmap is saved with the profile and sent back at login, but the interface does not yet change its layout in response; that adaptation is future work.
 
 \subsection{AR objects}
-A Unity application with the Vuforia Engine runs on a second laptop and anchors several gym-related 3D objects to a printed image target: \TBD[list objects, e.g. coach avatar, dumbbell, rep counter]. It connects to the hub over TCP and mirrors the user: the avatar repeats each counted repetition and follows the hand cursor.
+A Unity application with the Vuforia Engine runs on a second laptop and anchors four gym-related 3D objects to a printed image target (20~cm square): a coach that repeats each counted repetition (squat, curl or press) and waves at hand gestures; a dumbbell that follows the user's hand or the YOLO-tracked object and lifts on curl and press repetitions; a rep board showing name, exercise, count, last action, mood, what is tracked and the current fault; and a hand marker whose colour shows the hand shape, or that the object is the cursor. It connects to the hub over TCP as a listener. It was exercised with a fake-event hub and in the Unity editor; we have not measured it.
 
-\section{User Study}
+\section{User Study (Planned)}
 \label{sec:study}
+\textbf{No participant data has been collected for this paper. This section specifies the study and its analysis and reports no results.}
+
 \subsection{Design}
-Five participants \TBD[ages, gym experience] completed the same four tasks (confirm a value, pick an exercise, start a set, end the workout) with two techniques: (A) MediaPipe hand gestures and (B) YOLO object control. The study is within-subjects, with the order counterbalanced (participants 1, 3 and 5 started with A; 2 and 4 with B). For each task we recorded completion time, errors (wrong or missed triggers) and a 1--5 satisfaction rating. No video was stored, and all participants gave consent.
+The study compares two interaction techniques on the same four tasks (confirm a value, pick an exercise, start a set, end the workout): (A) MediaPipe hand gestures and (B) YOLO object control, in which hand gestures and the hand cursor are switched off. It is within-subjects, with five participants and counterbalanced order (participants 1, 3 and 5 start with A; 2 and 4 with B). For each task the study logger (\texttt{engine/study.py}) records the completion time, the errors (wrong or missed triggers, counted automatically for gestures and by the operator otherwise) and, asked after each task, a 1--5 satisfaction rating, one row per task in a CSV file. No video is stored, and participants would give consent.
+
+Our hypotheses are expectations, not findings. H1: gestures are faster and less error-prone when the hands are free, because a thumbs up is quicker than raising an object. H2: object control remains usable, which matters when the hands hold a weight and a thumbs up is awkward. H3: satisfaction is higher for gestures. The detection limits of the bottle (Section~\ref{sec:object}) suggest that the object technique will make more errors.
 
 \subsection{Analysis}
-Each participant's measures were averaged over tasks and compared with a one-way repeated-measures ANOVA (factor: technique; $\alpha=0.05$), reporting partial $\eta^2$ as the effect size. With two levels the test is equivalent to a paired $t$-test ($F=t^2$). Five participants give low statistical power, so a non-significant result is not evidence that the techniques are equal.
+Each participant's measures will be averaged over tasks and compared with a one-way repeated-measures ANOVA (factor: technique; $\alpha=0.05$), reporting partial $\eta^2$ as the effect size. With two levels the test is equivalent to a paired $t$-test ($F=t^2$). Five participants give low statistical power, so a non-significant result would not be evidence that the techniques are equal.
 
 \subsection{Results}
-\begin{table}[t]
-\caption{Hand gestures vs object control (mean $\pm$ SD, $n=5$)}
-\label{tab:anova}
-\centering\footnotesize
-\begin{tabular}{@{}lccc@{}}
-\toprule
-Measure & Gest. (A) & Obj. (B) & ANOVA \\
-\midrule
-Time (s) & \TBD & \TBD & $F$=\TBD, $p$=\TBD \\
-Errors & \TBD & \TBD & $F$=\TBD, $p$=\TBD \\
-Satisf. (1--5) & \TBD & \TBD & $F$=\TBD, $p$=\TBD \\
-\bottomrule
-\end{tabular}
-\end{table}
-Table~\ref{tab:anova} summarises the study. \TBD[interpret: which technique was faster, more accurate and preferred, and whether the differences were significant].
+Not available. The analysis script (\texttt{Paper/experiments/anova.py}) reads the logger's CSV and prints, per measure, the mean and standard deviation for each technique, $F$, $p$ and partial $\eta^2$; it has not been run on participant data (the CSV contains only its header). We therefore omit the results table rather than fill it with assumed values.
 
-\section{Heuristic Evaluation}
-Following Nielsen's ten heuristics~\cite{nielsen}, \TBD[five] team members reviewed the full workout flow independently and rated each problem from 0 (not a problem) to 4 (catastrophe). The individual sheets were merged into one table, with severities averaged and a frequency column (how many evaluators found the problem) instead of removing duplicates, then sorted by severity. Table~\ref{tab:heur} lists candidate problems drawn from the system's known limitations; severities and frequencies come from the evaluators' sheets.
+\section{Heuristic Evaluation (Planned)}
+Following Nielsen's ten heuristics~\cite{nielsen}, the plan is for several team members to review the workout flow independently, rate each problem from 0 (not a problem) to 4 (catastrophe), and merge the sheets with severities averaged and a frequency column (how many evaluators found the problem). That rating has not been done. Table~\ref{tab:heur} therefore lists candidate problems that we identified ourselves from the system's known limitations, with recommendations; severity and frequency are left blank.
 
 \begin{table*}[t]
-\caption{Consolidated heuristic evaluation (sorted by mean severity)}
+\caption{Candidate usability problems from the authors' own review (not yet rated)}
 \label{tab:heur}
 \centering\footnotesize
 \begin{tabular}{@{}llp{2.6cm}p{5.0cm}ccp{3.3cm}@{}}
 \toprule
 ID & Screen & Heuristic & Problem & Sev. & Freq. & Recommendation \\
 \midrule
-HE-01 & 03 Step back & Visibility of system status & Far layout shows two words; if speech is missed the user may not know why the set has not started. & \TBD & \TBD & Show the missing condition (distance, stillness) as an icon. \\
-HE-02 & 04 Live set & User control and freedom & Hand gestures are ignored mid-set, and voice is still simulated: the only exit is stepping out of frame. & \TBD & \TBD & Add a held open palm or object-down gesture to pause. \\
-HE-03 & 02 Pick exercise & Recognition rather than recall & Point-and-hold, thumbs up and object lift all select; the active inputs are not all shown. & \TBD & \TBD & Show the available inputs as pills on every near screen. \\
-HE-04 & 00 Login & Error prevention & Bluetooth may log in the wrong nearby phone owner. & \TBD & \TBD & Require the face to confirm before loading a profile. \\
-HE-05 & 01b Not understood & Help users recover from errors & Low-confidence answers retry, but the cause (noise, distance) is not stated. & \TBD & \TBD & Name the cause: ``Too noisy, try the picker''. \\
-HE-06 & All & Help and documentation & First-time users are not shown how point-and-hold works. & \TBD & \TBD & A 10-second onboarding demo on first launch. \\
+HE-01 & 03 Step back & Visibility of system status & Far layout shows two words; if speech is missed the user may not know why the set has not started. & -- & -- & Show the missing condition (distance, stillness) as an icon. \\
+HE-02 & 04 Live set & User control and freedom & Hand gestures are ignored mid-set; the exits are the spoken commands pause, skip and done, or stepping out of frame. & -- & -- & Add a held open palm or object-down gesture to pause. \\
+HE-03 & 02 Pick exercise & Recognition rather than recall & Point-and-hold, thumbs up and object lift all select; the active inputs are not all shown. & -- & -- & Show the available inputs as pills on every near screen. \\
+HE-04 & 00 Login & Error prevention & Bluetooth may log in the wrong nearby phone owner. & -- & -- & Addressed in Phase~IV: the face must agree to log in automatically, and a mismatch needs a thumbs up. \\
+HE-05 & 01b Not understood & Help users recover from errors & Low-confidence answers retry, but the cause (noise, distance) is not stated. & -- & -- & Name the cause: ``Too noisy, try the picker''. \\
+HE-06 & All & Help and documentation & First-time users are not shown how point-and-hold works. & -- & -- & A 10-second onboarding demo on first launch. \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
-\TBD[Discuss the highest-severity problems and what was fixed].
+By our own reading, HE-04 was addressed in Phase~IV by the face check and HE-02 partly by the spoken commands; HE-01, HE-03, HE-05 and HE-06 remain open. Independent severity ratings would be needed to prioritise them.
 
 \section{Limitations and Future Work}
 \label{sec:limits}
-The central limitation is the dataset. Synthetic skeletons are smooth, symmetric and use independent Gaussian noise; real MediaPipe output has correlated jitter, occlusion, varying lighting, mirrors and bystanders, and its 3D depth estimate is poorer than its image estimate. The noise levels in this paper are therefore a stress test, not a prediction of accuracy in a gym. Bluetooth login, distance estimation and gesture recognition from real hands were exercised during development but not measured. Voice recognition is simulated, and the Phase~I survey has not yet been distributed.
+The central limitation is the dataset. Synthetic skeletons are smooth, symmetric and use independent Gaussian noise; real MediaPipe output has correlated jitter, occlusion, varying lighting, mirrors and bystanders, and its 3D depth estimate is poorer than its image estimate. The noise levels in this paper are therefore a stress test, not a prediction of accuracy in a gym. Bluetooth login, distance estimation and gesture recognition from real hands were exercised during development but not measured. The curl threshold was tuned on the elbow angles of one user. The Phase~I survey has not yet been distributed.
 
-The next steps are: (1) record and label real sets from several users at 1~m and 2.5~m to measure counting, fault and classification accuracy, and MediaPipe's real jitter; (2) fix the squat detector's fast-tempo misses and the push-up's over-counting at high noise, for example by smoothing angles over a few frames before the state machine; (3) extend the user study beyond five participants and add the System Usability Scale~\cite{sus}; (4) replace the simulated voice with on-device recognition, including Arabic numbers.
+The Phase~IV components have weaker evidence still. No participant study and no heuristic ratings exist, so the comparison of gesture and object control is a plan. Voice recognition runs offline but was checked only on synthetic speech; names in particular are misheard. YOLO's stock model did not reliably detect a clear bottle at 2.5~m, which is why the object rule accepts a sighting from the previous 8~s. The emotion model and the gaze cells were not compared with ground truth, and a single frame was mislabelled by the emotion model. Face identification was checked on a handful of frames, and its rejection of a wrong person only with synthetic encodings. The gaze heatmap is stored but does not yet change the interface, and the AR scene was not measured.
+
+The next steps are: (1) run the user study and the heuristic evaluation; (2) record and label real sets from several users at 1~m and 2.5~m to measure counting, fault and classification accuracy, and MediaPipe's real jitter; (3) fix the squat detector's fast-tempo misses and the push-up's over-counting at high noise, for example by smoothing angles over a few frames before the state machine; (4) train an object detector for the actual dumbbell or bottle; (5) evaluate voice with real speakers, accents and gym noise, including Arabic numbers, and add the System Usability Scale~\cite{sus}; (6) use the gaze heatmap to adapt the layout.
 
 \section{Conclusion}
-We built a touch-free gym assistant that counts repetitions, detects form faults, classifies movements with \$P, identifies users over Bluetooth and adapts its content to context, with all parts connected through a threaded socket hub. On a controlled synthetic dataset the logic is exact without noise and robust to moderate noise for three of four exercises, the socket layer adds negligible latency, and the experiments point precisely to the components that must improve before testing with real lifters: the squat detector, noise-sensitive angle thresholds and \$P classification of similar arm movements.
+We built a touch-free gym assistant that counts repetitions, detects form faults, classifies movements with \$P, listens for spoken commands, identifies users over Bluetooth and by face, and adapts its content to context, with all parts connected through a threaded socket hub. On a controlled synthetic dataset the logic is exact without noise and robust to moderate noise for three of four exercises, and the socket layer adds negligible latency. The experiments point to the components that must improve before testing with real lifters: the squat detector, noise-sensitive angle thresholds, and \$P classification of similar arm movements. The Phase~IV extensions run end to end, but their accuracy with real users is not yet known: the user study and heuristic evaluation are still to be done, and the object, emotion and gaze components showed clear limits in our informal checks.
 
 \begin{thebibliography}{00}
 \bibitem{mediapipe} C. Lugaresi \emph{et al.}, ``MediaPipe: A framework for building perception pipelines,'' arXiv:1906.08172, 2019.
@@ -363,6 +365,9 @@ We built a touch-free gym assistant that counts repetitions, detects form faults
 \bibitem{nielsen} J. Nielsen, ``Enhancing the explanatory power of usability heuristics,'' in \emph{Proc. ACM CHI}, 1994, pp. 152--158.
 \bibitem{yolo} J. Redmon, S. Divvala, R. Girshick, and A. Farhadi, ``You only look once: Unified, real-time object detection,'' in \emph{Proc. IEEE CVPR}, 2016, pp. 779--788.
 \bibitem{sus} J. Brooke, ``SUS: A `quick and dirty' usability scale,'' in \emph{Usability Evaluation in Industry}, P. W. Jordan \emph{et al.}, Eds. London, U.K.: Taylor \& Francis, 1996, pp. 189--194.
+\bibitem{dlib} D. E. King, ``Dlib-ml: A machine learning toolkit,'' \emph{J. Mach. Learn. Res.}, vol. 10, pp. 1755--1758, 2009.
+\bibitem{deepface} S. I. Serengil and A. Ozpinar, ``LightFace: A hybrid deep face recognition framework,'' in \emph{Proc. Innovations in Intelligent Systems and Applications Conf. (ASYU)}, 2020, pp. 23--27.
+\bibitem{vosk} Alpha Cephei, ``Vosk speech recognition toolkit,'' \url{https://alphacephei.com/vosk/}, accessed Dec. 2026.
 \end{thebibliography}
 
 \end{document}

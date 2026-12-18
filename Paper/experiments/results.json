@@ -222,7 +222,7 @@
    "world": 0.04,
    "tempo": 12,
    "true": 50,
-   "counted": 47,
+   "counted": 50,
    "other": 47
   },
   {
@@ -231,7 +231,7 @@
    "world": 0.04,
    "tempo": 18,
    "true": 50,
-   "counted": 47,
+   "counted": 50,
    "other": 69
   },
   {
@@ -249,7 +249,7 @@
    "world": 0.06,
    "tempo": 12,
    "true": 50,
-   "counted": 15,
+   "counted": 46,
    "other": 63
   },
   {
@@ -258,7 +258,7 @@
    "world": 0.06,
    "tempo": 18,
    "true": 50,
-   "counted": 23,
+   "counted": 50,
    "other": 84
   },
   {
@@ -267,7 +267,7 @@
    "world": 0.06,
    "tempo": 30,
    "true": 50,
-   "counted": 24,
+   "counted": 50,
    "other": 120
   },
   {
@@ -367,7 +367,7 @@
    "tempo": 18,
    "true": 50,
    "counted": 50,
-   "other": 100
+   "other": 105
   },
   {
    "ex": "press",
@@ -376,7 +376,7 @@
    "tempo": 30,
    "true": 50,
    "counted": 50,
-   "other": 166
+   "other": 172
   },
   {
    "ex": "press",
@@ -385,7 +385,7 @@
    "tempo": 12,
    "true": 50,
    "counted": 42,
-   "other": 74
+   "other": 91
   },
   {
    "ex": "press",
@@ -394,7 +394,7 @@
    "tempo": 18,
    "true": 50,
    "counted": 46,
-   "other": 95
+   "other": 133
   },
   {
    "ex": "press",
@@ -403,7 +403,7 @@
    "tempo": 30,
    "true": 50,
    "counted": 49,
-   "other": 135
+   "other": 186
   },
   {
    "ex": "pushup",
@@ -520,7 +520,7 @@
    "tempo": 12,
    "true": 50,
    "counted": 76,
-   "other": 10
+   "other": 28
   },
   {
    "ex": "pushup",
@@ -529,7 +529,7 @@
    "tempo": 18,
    "true": 50,
    "counted": 87,
-   "other": 14
+   "other": 19
   },
   {
    "ex": "pushup",
@@ -538,7 +538,7 @@
    "tempo": 30,
    "true": 50,
    "counted": 111,
-   "other": 17
+   "other": 35
   }
  ],
  "A2": [
@@ -655,8 +655,8 @@
     },
     "curl": {
      "squat": 0,
-     "curl": 5,
-     "press": 14,
+     "curl": 1,
+     "press": 18,
      "pushup": 0,
      "none": 1
     },
@@ -683,17 +683,17 @@
    "conf": {
     "squat": {
      "squat": 0,
-     "curl": 1,
+     "curl": 0,
      "press": 4,
      "pushup": 0,
-     "none": 20
+     "none": 21
     },
     "curl": {
      "squat": 0,
      "curl": 0,
-     "press": 7,
+     "press": 15,
      "pushup": 0,
-     "none": 12
+     "none": 5
     },
     "press": {
      "squat": 0,
@@ -752,18 +752,18 @@
    "world": 0.02,
    "conf": {
     "squat": {
-     "squat": 15,
-     "curl": 2,
+     "squat": 17,
+     "curl": 0,
      "press": 0,
      "pushup": 0,
      "none": 2
     },
     "curl": {
      "squat": 0,
-     "curl": 13,
-     "press": 6,
+     "curl": 6,
+     "press": 14,
      "pushup": 0,
-     "none": 1
+     "none": 0
     },
     "press": {
      "squat": 0,
@@ -795,10 +795,10 @@
     },
     "curl": {
      "squat": 0,
-     "curl": 1,
-     "press": 8,
+     "curl": 0,
+     "press": 13,
      "pushup": 0,
-     "none": 10
+     "none": 7
     },
     "press": {
      "squat": 0,
@@ -857,18 +857,18 @@
    "world": 0.02,
    "conf": {
     "squat": {
-     "squat": 9,
-     "curl": 7,
+     "squat": 13,
+     "curl": 0,
      "press": 1,
      "pushup": 0,
-     "none": 1
+     "none": 4
     },
     "curl": {
      "squat": 0,
-     "curl": 11,
-     "press": 9,
+     "curl": 2,
+     "press": 17,
      "pushup": 0,
-     "none": 0
+     "none": 1
     },
     "press": {
      "squat": 0,
@@ -893,17 +893,17 @@
    "conf": {
     "squat": {
      "squat": 0,
-     "curl": 1,
+     "curl": 0,
      "press": 4,
      "pushup": 0,
-     "none": 12
+     "none": 13
     },
     "curl": {
      "squat": 0,
      "curl": 0,
-     "press": 10,
+     "press": 16,
      "pushup": 0,
-     "none": 9
+     "none": 4
     },
     "press": {
      "squat": 0,
