@@ -31,11 +31,12 @@ export const rest = (go: (id: string) => void): Screen => {
   const tick = () => {
     left = Math.max(0, Math.ceil((profile.restEndsAt - Date.now()) / 1000))
     secs.textContent = String(left)
-    fill.style.strokeDashoffset = String(C * (1 - left / REST_S))
+    fill.style.strokeDashoffset = String(C * (1 - Math.min(1, left / (profile.restTotal || REST_S))))
     if (left === 0) end()
   }
   const end = () => {
     clearInterval(timer)
+    profile.restTotal = 0 // longer rest applies to this set only
     chime(1040)
     go('03b')
   }
@@ -43,7 +44,7 @@ export const rest = (go: (id: string) => void): Screen => {
   setFrame('listening')
   const timer = window.setInterval(tick, 250)
   tick()
-  if (profile.restEndsAt - Date.now() > (REST_S - 2) * 1000) speak(['Rest.', String(formScore(set?.reps ?? [])), 'percent form.'], orb)
+  if (profile.restEndsAt - Date.now() > ((profile.restTotal || REST_S) - 2) * 1000) speak(['Rest.', String(formScore(set?.reps ?? [])), 'percent form.'], orb)
 
   return {
     el,

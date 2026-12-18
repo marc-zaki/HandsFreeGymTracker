@@ -725,3 +725,27 @@ kbd {
   .xcard { padding: 14px 20px 18px; }
   .figure { min-height: 80px; }
 }
+
+/* ---------- Phase IV (Shahd: emotion band & face check badge) ---------- */
+.mood {
+  position: absolute;
+  left: calc(var(--edge) + 14px);
+  right: calc(var(--edge) + 14px);
+  top: calc(var(--edge) + 96px);
+  z-index: 12;
+  padding: 16px 20px;
+  border-radius: 18px;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--onyx);
+  background: var(--cyan);
+  animation: screen-in 360ms var(--ease-out);
+}
+.mood.is-up { background: var(--green); }
+.mood.is-calm { background: var(--blue); color: var(--fg); }
+
+.facecheck { display: inline-flex; align-items: center; gap: 10px; margin: 4px 0 18px; font-size: 30px; color: var(--muted); }
+.facecheck.is-match { color: var(--green); }
+.facecheck.is-mismatch { color: var(--amber); }
