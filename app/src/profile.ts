@@ -12,6 +12,8 @@ export const profile = {
   distance: 1, // metres from the phone, as last reported by the camera
   sets: [] as SetResult[],
   restEndsAt: 0,
+  restTotal: 0, // extended to REST_S + 30 when tired/worried emotion is seen
+  calm: false, // true when frustrated emotion is seen: fewer spoken corrections
 }
 
 // The user must stand in this band for the whole body to be in view (Phase I, 03).

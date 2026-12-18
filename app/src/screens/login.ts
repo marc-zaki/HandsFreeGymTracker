@@ -1,4 +1,4 @@
-import { Bluetooth, ChevronLeft, ChevronRight, Smartphone, ThumbsDown, ThumbsUp } from 'lucide'
+import { Bluetooth, ChevronLeft, ChevronRight, ScanFace, Smartphone, ThumbsDown, ThumbsUp } from 'lucide'
 import type { Screen } from '../main'
 import { pointer } from '../cursor'
 import { forgetProfile, skipSetup, welcomeLines, whenLoaded } from '../adapt'
@@ -25,12 +25,34 @@ export const login = (go: (id: string) => void): Screen => {
   const REJECT_MS = 30_000
   const rejected = new Map<string, number>()
   let nav: Record<string, HTMLElement> = {}
+  let face = { name: '', at: 0, conf: 0, streak: 0 }
+  let faceBadge: HTMLElement | null = null
+  const FACE_FRESH_MS = 3000
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+  // Compare the latest face ID against the phone owner; auto-login only when both agree.
+  const checkFace = () => {
+    if (!found || !faceBadge || locked) return
+    const fresh = Date.now() - face.at < FACE_FRESH_MS
+    if (!fresh) {
+      faceBadge.className = 'facecheck'
+      faceBadge.replaceChildren(icon(ScanFace, 'icon-inline'), document.createTextNode('Look at the phone'))
+      return
+    }
+    const match = same(face.name, found.name)
+    faceBadge.className = match ? 'facecheck is-match' : 'facecheck is-mismatch'
+    const text = match ? 'Face matches' : face.name === 'unknown' ? 'Face not recognised' : `Face looks like ${face.name}`
+    faceBadge.replaceChildren(icon(ScanFace, 'icon-inline'), document.createTextNode(text))
+    if (match && found.mac !== 'face') answer(true)
+  }
+
   const point = pointer(() => nav, (id) => browse(id === 'next' ? 1 : -1), { dwell: 600, repeat: 900 })
 
   const searching = () => {
     found = null
     people = []
     locked = false
+    faceBadge = null
     setFrame('listening')
     orb.set('idle')
     const radar = h('div', 'radar')
@@ -54,7 +76,8 @@ export const login = (go: (id: string) => void): Screen => {
     device.append(icon(Smartphone, 'icon-inline'), document.createTextNode(f.device))
     const pills = h('div', 'pills')
     pills.append(gesturePill(ThumbsUp, 'Yes', 'thumbsUp'), gesturePill(ThumbsDown, 'No', 'thumbsDown'))
-    const parts: HTMLElement[] = [h('h1', 't-title', 'Is this you?'), name, device]
+    faceBadge = h('p', 'facecheck')
+    const parts: HTMLElement[] = [h('h1', 't-title', 'Is this you?'), name, device, faceBadge]
     // Several phones in range: closest first, point at the arrows for the others.
     nav = {}
     if (people.length > 1) {
@@ -73,7 +96,8 @@ export const login = (go: (id: string) => void): Screen => {
       parts.push(row)
     }
     body.replaceChildren(...parts, pills)
-    speak([`Is this you, ${f.name}?`, ...(index === 0 ? ['Say yes, or give a thumbs up.'] : [])], orb)
+    checkFace()
+    if (!locked) speak([`Is this you, ${f.name}?`, ...(index === 0 ? ['Say yes, or give a thumbs up.'] : [])], orb)
   }
 
   const browse = (d: 1 | -1) => {
@@ -118,6 +142,18 @@ export const login = (go: (id: string) => void): Screen => {
     el,
     handle(e) {
       if (e.type === 'hand') return point.update()
+      if (e.type === 'face:id') {
+        const streak = e.name === 'unknown' ? 0 : same(e.name, face.name) ? face.streak + 1 : 1
+        face = { name: e.name, at: Date.now(), conf: e.confidence, streak }
+        // No phone in range: a known face seen 3 times in a row is offered on its own (still needs thumbs up).
+        if (!found && e.name !== 'unknown' && face.streak >= 3 && Date.now() - (rejected.get('face') ?? 0) > REJECT_MS) {
+          people = [{ name: e.name, device: 'Recognised by face', mac: 'face' }]
+          index = 0
+          addRecorded([`Is this you, ${e.name}?`, `Welcome back, ${e.name}.`, `Workout saved, ${e.name}.`, e.name])
+          return ask(people[0])
+        }
+        return checkFace()
+      }
       if (e.type === 'login:found' && !found) {
         people = (e.nearby?.length ? e.nearby : [e]).filter((p) => Date.now() - (rejected.get(p.mac) ?? 0) > REJECT_MS)
         if (!people.length) return

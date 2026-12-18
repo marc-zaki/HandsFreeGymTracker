@@ -53,7 +53,8 @@ export const live = (go: (id: string) => void): Screen => {
     band.className = `band is-${info.mark}`
     band.replaceChildren(icon(kind === 'depth' ? ArrowDownToLine : MoveHorizontal, 'band-icon'), h('span', 'band-text', info.label))
     setFrame(info.mark === 'fault' ? 'fault' : 'adjust')
-    speak(info.say, orb)
+    // When frustrated (profile.calm), corrections stay on screen and the app speaks less.
+    if (!profile.calm) speak(info.say, orb)
   }
 
   // DollarPy saw reps of another exercise: say so instead of silently not counting them.
@@ -108,7 +109,9 @@ export const live = (go: (id: string) => void): Screen => {
     const tempo = times.length > 1 ? (times[times.length - 1] - times[0]) / 1000 / (times.length - 1) : 0
     profile.sets.push({ exercise: x.id, reps: marks, faults, tempo, moves })
     sendProfile({ op: 'update', set: { exercise: x.id, reps: marks, faults, formScore: formScore(marks), tempo, moves } })
-    profile.restEndsAt = Date.now() + REST_S * 1000
+    const restS = profile.restTotal || REST_S
+    profile.restTotal = restS
+    profile.restEndsAt = Date.now() + restS * 1000
     setFrame('ready')
     speak('Set done. Rest.', orb)
     setTimeout(() => go('05'), 900)

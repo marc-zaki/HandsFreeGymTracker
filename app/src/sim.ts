@@ -49,6 +49,11 @@ const keys: [string, string, string, AppEvent][] = [
   ['Body', 'f', 'Fault: knees in', { type: 'fault', kind: 'kneesOut' }],
   ['Body', 'w', 'Warning: too shallow', { type: 'fault', kind: 'depth' }],
   ['Body', 'l', 'Leave the frame', { type: 'bodyLost' }],
+  ['Phase IV', 'z', 'Face: Marc', { type: 'face:id', name: 'Marc', confidence: 0.78 }],
+  ['Phase IV', '0', 'Face: unknown', { type: 'face:id', name: 'unknown', confidence: 0.35 }],
+  ['Phase IV', 'e', 'Emotion: happy', { type: 'emotion', label: 'happy', score: 0.9 }],
+  ['Phase IV', 't', 'Emotion: sad', { type: 'emotion', label: 'sad', score: 0.8 }],
+  ['Phase IV', '5', 'Emotion: angry', { type: 'emotion', label: 'angry', score: 0.8 }],
 ]
 
 const keyLabel = (k: string) => ({ ' ': 'Space', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' })[k] ?? k.toUpperCase()

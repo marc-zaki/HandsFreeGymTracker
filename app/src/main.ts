@@ -4,7 +4,7 @@ import '@fontsource/barlow-condensed/600.css'
 import '@fontsource/barlow-condensed/700.css'
 import './styles.css'
 import { on, type AppEvent } from './events'
-import { initAdapt } from './adapt'
+import { initAdapt, setAdaptScreen } from './adapt'
 import { initSim, isRemote, phoneLog, reportScreen } from './sim'
 import { Volume2 } from 'lucide'
 import { bargeIn, feedback, h, icon, setLog, unlockSound } from './ui'
@@ -55,6 +55,7 @@ const history: string[] = []
 const show = (id: string) => {
   hideCursor()
   current?.leave?.()
+  setAdaptScreen(id)
   current = screens[id](go, back)
   frame.replaceChildren(current.el)
   reportScreen(id)
