@@ -49,9 +49,11 @@ NEAR_SCREENS = {"00", "01", "02", "06", "end"}
 TEMPLATES = Path(__file__).parent / "templates"
 EXERCISES = ("squat", "curl", "press", "pushup")
 # Weighted exercises only count while YOLO (vision.py) saw the bottle/dumbbell in the last HOLD_S
-# seconds: an air curl is not a curl. start.sh empties this when the vision part is not running.
+# seconds (HOLD_S): an air curl is not a curl. start.sh empties this when the vision part is not running.
 NEED_OBJECT = {e for e in os.environ.get("NEED_OBJECT", "curl,press").split(",") if e}
-HOLD_S = 1.5
+# A small bottle at 2.5 m is often missed for a moment (hands cover it at the hips), so a sighting
+# stays valid this long; air curls (no sighting at all) are still refused.
+HOLD_S = float(os.environ.get("HOLD_S", "8"))
 
 
 def holding_ok(exercise: str, object_at: float, now: float) -> bool:
