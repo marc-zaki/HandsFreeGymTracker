@@ -1,4 +1,4 @@
-import { ArrowDownToLine, MoveHorizontal, Pause, Shuffle } from 'lucide'
+import { ArrowDownToLine, Dumbbell, MoveHorizontal, Pause, Shuffle } from 'lucide'
 import type { Screen } from '../main'
 import { exercises } from '../exercises'
 import { faultInfo, formScore, profile, REST_S, ZONE, type RepMark } from '../profile'
@@ -68,6 +68,18 @@ export const live = (go: (id: string) => void): Screen => {
     setTimeout(() => !pending && calm(), SHOW_CORRECTION_MS + 500)
   }
 
+  // A rep was not counted because no bottle is in view (pose.py): ask for it, at most every 4 s.
+  let hintAt = 0
+  const holdHint = () => {
+    if (pending || Date.now() - hintAt < 4000) return
+    hintAt = shownAt = Date.now()
+    band.className = 'band is-warn'
+    band.replaceChildren(icon(Dumbbell, 'band-icon'), h('span', 'band-text', 'Hold the bottle'))
+    setFrame('adjust')
+    speak('Hold the bottle.', orb)
+    setTimeout(() => !pending && calm(), SHOW_CORRECTION_MS + 500)
+  }
+
   const rep = (move: string | null = null) => {
     moves.push(move)
     const kind = pending
@@ -132,6 +144,7 @@ export const live = (go: (id: string) => void): Screen => {
       }
       if (e.type === 'rep') rep(e.move ?? null)
       if (e.type === 'move') wrongMove(e.exercise)
+      if (e.type === 'noObject') holdHint()
       if (e.type === 'fault') correct(e.kind)
       if (e.type === 'voice') {
         if (e.cmd === 'pause') pause(true)

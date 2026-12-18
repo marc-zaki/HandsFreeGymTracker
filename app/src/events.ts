@@ -22,6 +22,7 @@ export type AppEvent =
   | { type: 'move'; exercise: string } // reps of a different exercise than the selected one
   | { type: 'fault'; kind: string }
   | { type: 'bodyLost' }
+  | { type: 'noObject' } // a curl/press rep finished with no bottle in view, so it was not counted (pose.py)
   // --- Phase IV ---
   | { type: 'face:id'; name: string; confidence: number } // name 'unknown' if no match (Shahd)
   | { type: 'emotion'; label: Emotion; score: number } // (Shahd)

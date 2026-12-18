@@ -500,6 +500,7 @@ def main() -> None:
                         link.event(type="fault", kind=fault)
                     if done and not holding_ok(ex, state["object_at"], now):
                         print(f"rep ignored: {ex} needs the bottle in view (none seen)")
+                        link.event(type="noObject")
                     elif done:
                         seg = moves.segment(started)
                         if args.record:
