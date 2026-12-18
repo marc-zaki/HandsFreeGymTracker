@@ -1,0 +1,30 @@
+# Unity generated folders (never commit these; Unity rebuilds them)
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+*.csproj
+*.sln
+*.suo
+*.user
+*.pidb
+*.booproj
+*.unityproj
+
+# Vuforia license key lives in this asset: do NOT commit it
+**/Assets/Resources/VuforiaConfiguration.asset
+**/Assets/Resources/VuforiaConfiguration.asset.meta
+
+# Python
+__pycache__/
+
+# Vuforia Engine package (132 MB, over GitHub's 100 MB limit).
+# Each person copies it into Packages/ themselves; see README "Vuforia setup".
+Packages/com.ptc.vuforia.engine-*.tgz
+
+# Vuforia's local runtime cache (created in Play mode, per machine)
+[Qq][Cc][Aa][Rr]/
