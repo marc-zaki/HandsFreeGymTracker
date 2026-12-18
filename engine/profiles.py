@@ -14,6 +14,7 @@ What is stored (Phase IV: "CRUD content based on the context" and "keep track of
 
 Run as a part:    python engine/profiles.py
 Command line:     python engine/profiles.py list | show <name> | delete <name>
+
 """
 
 import json
@@ -26,6 +27,11 @@ from pathlib import Path
 # Tests point PROFILES_DIR at a temporary folder so they never touch real profiles.
 STORE = Path(os.environ.get("PROFILES_DIR") or Path(__file__).parent / "profiles")
 CELLS = 12  # gaze heatmap: 3 columns x 4 rows
+
+# How often the in-memory gaze counts are written to disk, at most. Counting
+# happens in memory every frame; disk writes are batched so a 12 fps stream does
+# not hammer the profile file. Flushed early on screen change / login / exit too.
+FLUSH_EVERY = 5.0  # seconds
 
 
 def _path(name: str) -> Path:
@@ -123,37 +129,105 @@ def summary(p: dict) -> dict:
     }
 
 
+# ---------- gaze heatmap accumulator (NEW) ----------
+
+class GazeHeatmap:
+    """Counts gaze cells per screen in memory. Pure and unit-testable.
+
+    add() validates the cell (an int 0..CELLS-1) and that a screen is known;
+    take() returns the accumulated {screen: [12 counts]} and clears it, ready to
+    hand to update(name, heatmap=...).
+    """
+
+    def __init__(self, cells: int = CELLS):
+        self.cells = cells
+        self.pending: dict[str, list[int]] = {}
+
+    def add(self, screen, cell) -> bool:
+        # Reject non-ints (and bool, which is an int subclass) and out-of-range.
+        if isinstance(cell, bool) or not isinstance(cell, int):
+            return False
+        if not (0 <= cell < self.cells):
+            return False
+        if not screen:  # no current screen -> cannot attribute the look
+            return False
+        row = self.pending.setdefault(screen, [0] * self.cells)
+        row[cell] += 1
+        return True
+
+    def take(self) -> dict[str, list[int]]:
+        out, self.pending = self.pending, {}
+        return out
+
+    def empty(self) -> bool:
+        return not self.pending
+
+
 # ---------- hub part ----------
+
+def new_state() -> dict:
+    return {"current": "", "screen": "", "heat": GazeHeatmap(), "last_flush": time.time()}
+
+
+def _flush(st: dict, now: float | None = None) -> None:
+    """Write accumulated gaze counts to disk (batched), then reset the timer."""
+    if st["current"] and not st["heat"].empty():
+        update(st["current"], heatmap=st["heat"].take())
+    st["last_flush"] = now if now is not None else time.time()
+
+
+def handle(msg: dict, st: dict, link, now: float | None = None) -> None:
+    """Handle one hub message. Separated from run() so it is testable without a
+    socket. `link` only needs an .event(**kw) method; `now` lets tests control
+    the flush clock."""
+    now = now if now is not None else time.time()
+    kind = msg.get("kind")
+    if kind == "profile":
+        op, name = msg.get("op"), msg.get("name") or st["current"]
+        if not name:
+            return
+        if op == "login":
+            _flush(st, now)                 # flush the previous user before switching
+            st["current"], st["screen"] = name, ""
+            p = read(name)
+            created = p is None
+            p = p or create(name)
+            print(f"profiles: {'created' if created else 'read'} {name}")
+            link.event(type="profile:loaded", **summary(p))
+        elif op == "update":
+            fields = {k: v for k, v in msg.items() if k not in ("kind", "op", "name")}
+            update(name, **fields)
+            print(f"profiles: updated {name} ({', '.join(fields)})")
+        elif op == "delete":
+            st["heat"].take()               # discard this profile's in-memory counts
+            print(f"profiles: deleted {name}" if delete(name) else f"profiles: no profile for {name}")
+            st["current"], st["screen"] = "", ""
+    elif kind == "screen" and st["current"] and msg.get("id"):
+        if msg["id"] != st["screen"]:
+            _flush(st, now)                 # attribute prior counts before the screen changes
+            st["screen"] = msg["id"]
+        update(st["current"], screen=msg["id"], exercise=msg.get("exercise") or "")
+    elif kind == "event" and st["current"]:
+        ev = msg.get("event", {})
+        etype = ev.get("type")
+        if etype == "emotion":
+            update(st["current"], mood=ev.get("label"))
+        elif etype == "gaze":
+            st["heat"].add(st["screen"], ev.get("cell"))
+            if now - st["last_flush"] > FLUSH_EVERY:
+                _flush(st, now)
+
 
 def run() -> None:
     from link import Link
 
     link = Link("profiles")
-    current = ""  # who is logged in on the phone right now
-    for msg in link.messages():
-        kind = msg.get("kind")
-        if kind == "profile":
-            op, name = msg.get("op"), msg.get("name") or current
-            if not name:
-                continue
-            if op == "login":
-                current = name
-                p = read(name)
-                created = p is None
-                p = p or create(name)
-                print(f"profiles: {'created' if created else 'read'} {name}")
-                link.event(type="profile:loaded", **summary(p))
-            elif op == "update":
-                fields = {k: v for k, v in msg.items() if k not in ("kind", "op", "name")}
-                update(name, **fields)
-                print(f"profiles: updated {name} ({', '.join(fields)})")
-            elif op == "delete":
-                print(f"profiles: deleted {name}" if delete(name) else f"profiles: no profile for {name}")
-                current = ""
-        elif kind == "screen" and current and msg.get("id"):
-            update(current, screen=msg["id"], exercise=msg.get("exercise") or "")
-        elif kind == "event" and current and msg["event"].get("type") == "emotion":
-            update(current, mood=msg["event"]["label"])
+    st = new_state()
+    try:
+        for msg in link.messages():
+            handle(msg, st, link)
+    finally:
+        _flush(st)                          # never lose the last batch of counts
 
 
 if __name__ == "__main__":
