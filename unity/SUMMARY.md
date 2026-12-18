@@ -47,7 +47,8 @@ to **Unity 6.0.85f2**. The scripts compiled with no changes.
 | Unity 6 compile | 0 errors (batch mode and editor console) |
 | `GymTest` scene + fake hub, Unity 2021.3 and again on Unity 6 | connects; board fills; coach repeats reps and waves; dumbbell and marker move; engine off shows *Waiting...*; reconnects by itself |
 | `GymAR` scene, Play with the webcam | Vuforia 11.4 starts with the license, loads the GymTracker dataset, webcam video shows, Hub connected to the fake hub, 0 errors |
-| Image target seen by the webcam (objects drawn on the target) | **not confirmed yet**: in the first try the target never came into the camera's view. To do: sit at a desk, hold the printout or phone 30 cm in front of the camera |
+| Image target seen by the webcam (gym_target.png on a phone) | **works**: log `gym_target TRACKED -- NORMAL`; coach (doing curls), dumbbell and rep board drawn on the target and moving with the fake hub |
+| Fixes found in that test | the rep board was mirrored/upside down, so it now turns to face the camera (board read "TestUser, curl, Reps 2, palm, neutral"); objects floated off when Vuforia lost the image (`EXTENDED_TRACKED`), so the Image Target now shows them only while **Tracked** (re-tested: lost image = no objects) |
 
 `python engine/selftest.py` and `npx tsc --noEmit` were not run on this laptop (no mediapipe / npm here);
 no engine or app files were changed.
@@ -62,4 +63,5 @@ no engine or app files were changed.
 
 1. Both laptops on the same Wi-Fi (not an isolating guest network).
 2. Mac: `sh engine/start.sh`; the hub prints the IP to use.
-3. Unity laptop: open `GymAR`, select **Hub**, set **Hub Ip** to that IP, press **Play**, show the printed target.
+3. Unity laptop: open `GymAR`, select **Hub**, set **Hub Ip** to that IP, press **Play**, show the printed target
+   about 30 cm from the camera, top edge tilted back about 45° (phone: half brightness).

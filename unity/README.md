@@ -87,8 +87,15 @@ Meaning of the less obvious messages (from `app/src/events.ts`):
      objects look too big or too small, change only this number;
    - *GameObject > Create Empty*, named `Hub`, added **HubClient**, **Hub Ip** (see below).
 6. **Play Mode** is *Webcam* (Vuforia's default, `playModeType: 0`): press **Play**, hold the printout in
-   front of the laptop camera. Vuforia's *DefaultObserverEventHandler* on the Image Target hides the
-   objects when the target is lost and shows them again when it is found.
+   front of the laptop camera. Vuforia's *DefaultObserverEventHandler* on the Image Target shows the
+   objects only while the status is **Tracked** (set to *Tracked*, not *Tracked or Extended Tracked*: a
+   laptop webcam has no motion sensor, so "extended" guesses drift and the objects would float away).
+
+**Holding the target for the webcam** (tested 2026-12-18): about 30 cm from the camera, the whole image
+visible in the Game view, top edge **tilted back about 45°** (the objects stand up out of the paper, so
+straight-on you only see the coach's head). On a phone, use about **half brightness**: at full brightness
+the camera sees a white screen and loses the image. The rep board always turns to face the camera
+(`LateUpdate` in GymMirror), so it reads correctly however the target is held.
 
 Optional own models: drag a prefab into GymMirror's **Dumbbell Prefab** (replaces the primitive dumbbell)
 or **Extra Prefab** (e.g. the Lab 10 model; it jumps on every rep).

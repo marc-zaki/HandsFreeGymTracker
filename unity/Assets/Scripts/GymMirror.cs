@@ -45,6 +45,7 @@ public class GymMirror : MonoBehaviour
     private Transform dumbbell;
     private Transform handMarker;
     private Renderer handMarkerRenderer;
+    private Transform boardRoot;       // panel + text; turned to face the camera every frame
     private TextMesh board;
     private Transform extra;
     private Vector3 extraBasePos;
@@ -269,6 +270,21 @@ public class GymMirror : MonoBehaviour
         board.text = BoardText(now);
     }
 
+    // LateUpdate runs after every Update, so the camera (moved by Vuforia this
+    // frame) is already in place. Turn the board to face it ("billboard"), with
+    // the camera's up as up: the text then reads correctly however the printout
+    // is held (tilted, sideways or upside down).
+    void LateUpdate()
+    {
+        Camera cam = Camera.main;   // the AR Camera is tagged MainCamera
+        if (cam == null) return;
+        // 3D text is readable from behind its forward axis, so forward must point
+        // from the camera to the board.
+        Vector3 away = boardRoot.position - cam.transform.position;
+        if (away.sqrMagnitude > 1e-6f)
+            boardRoot.rotation = Quaternion.LookRotation(away, cam.transform.up);
+    }
+
     string BoardText(float now)
     {
         if (!HubClient.Connected)
@@ -375,12 +391,16 @@ public class GymMirror : MonoBehaviour
 
     void BuildBoard()
     {
-        // A dark panel floating above the far edge of the image, facing the viewer.
-        MakePart(PrimitiveType.Cube, "BoardPanel", stage, new Vector3(0f, 0.75f, 0.45f), new Vector3(1.0f, 0.42f, 0.02f), new Color(0.08f, 0.08f, 0.1f));
+        // "Board" floats above the far edge of the image. Its panel and text are
+        // children, so turning boardRoot (see LateUpdate) turns both together.
+        boardRoot = MakeEmpty("Board", stage, new Vector3(0f, 0.75f, 0.45f));
+
+        // A dark panel, 1.2 wide so the longest line fits.
+        MakePart(PrimitiveType.Cube, "BoardPanel", boardRoot, Vector3.zero, new Vector3(1.2f, 0.42f, 0.02f), new Color(0.08f, 0.08f, 0.1f));
 
         GameObject textObj = new GameObject("BoardText");
-        textObj.transform.SetParent(stage, false);
-        textObj.transform.localPosition = new Vector3(-0.47f, 0.94f, 0.435f);   // just in front of the panel
+        textObj.transform.SetParent(boardRoot, false);
+        textObj.transform.localPosition = new Vector3(-0.57f, 0.19f, -0.015f);   // top-left, just in front of the panel
         board = textObj.AddComponent<TextMesh>();
         board.anchor = TextAnchor.UpperLeft;
         board.fontSize = 64;            // big font + small characterSize = sharp text
