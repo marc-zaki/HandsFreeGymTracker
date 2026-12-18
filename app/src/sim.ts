@@ -73,6 +73,9 @@ export const sendProfile = (msg: ProfileMsg) => {
   if (!isRemote) relay?.send('sim:profile', msg)
 }
 
+// The phone tells the engine when it is speaking, so engine/voice.py ignores the mic meanwhile.
+export const reportMute = (on: boolean) => relay?.send('sim:mute', { on })
+
 // The phone tells the remote which screen it is on.
 let screenId = ''
 export const reportScreen = (id: string) => {

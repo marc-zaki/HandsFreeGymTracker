@@ -1,5 +1,6 @@
 import { createElement, type IconNode, Mic, MicOff, Volume2, LoaderCircle } from 'lucide'
 import { emit, type Gesture } from './events'
+import { reportMute } from './sim'
 import voiceLines from './voice-lines.json'
 
 // Each colour has one meaning across the app; the frame border repeats it (Phase I §1.4).
@@ -44,6 +45,7 @@ export const micOrb = () => {
   el.setAttribute('role', 'status')
   let state: OrbState = 'idle'
   const set = (s: OrbState) => {
+    if ((s === 'speaking') !== (state === 'speaking')) reportMute(s === 'speaking')
     state = s
     el.dataset.state = s
     el.setAttribute('aria-label', orbLabels[s])

@@ -27,6 +27,7 @@ export OBJECTS="${OBJECTS:-bottle}"
 start vision vision.py            # Muhammad: YOLO objects + $1
 start face face.py                # Shahd: face id + emotion
 start gaze gaze.py                # Susanna: gaze heatmap
+start voice voice.py              # speech recognition (Vosk): names, numbers, commands
 # study.py is interactive: run it yourself in a second terminal (python engine/study.py).
 
 "$PY" -u pose.py "$@"

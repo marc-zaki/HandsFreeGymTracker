@@ -8,6 +8,7 @@ Parts connect, say who they are in their first message, then exchange newline-de
   vision     YOLO object input; camera part
   face       face identification + facial expression; camera part
   gaze       gaze heatmap; camera part
+  voice      speech recognition (Vosk); sends voice events, receives the phone's `mute`
   bluetooth  device scanner; sends login events
   profiles   one JSON profile per person (CRUD); listener
   study      operator tool for the experiment; listener, sends `mode`
@@ -78,6 +79,8 @@ def route(role: str, msg: dict) -> None:
             send(r, msg)
     elif kind == "profile":  # phone → the profiles part only
         send("profiles", msg)
+    elif kind == "mute":  # phone speaking → the voice part, so it does not hear the app
+        send("voice", msg)
 
 
 def handle(conn: socket.socket, addr) -> None:

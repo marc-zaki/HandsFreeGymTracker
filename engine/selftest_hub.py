@@ -8,7 +8,7 @@ import time
 
 import hub
 
-ROLES = ["bridge", "pose", "vision", "face", "gaze", "bluetooth", "profiles", "study", "unity"]
+ROLES = ["bridge", "pose", "vision", "face", "gaze", "voice", "bluetooth", "profiles", "study", "unity"]
 
 
 class Fake:
