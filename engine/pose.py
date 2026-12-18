@@ -54,6 +54,7 @@ NEED_OBJECT = {e for e in os.environ.get("NEED_OBJECT", "curl,press").split(",")
 # A small bottle at 2.5 m is often missed for a moment (hands cover it at the hips), so a sighting
 # stays valid this long; air curls (no sighting at all) are still refused.
 HOLD_S = float(os.environ.get("HOLD_S", "8"))
+CURL_EXTENDED = 135  # degrees: both elbows above this = arms back down
 
 
 def holding_ok(exercise: str, object_at: float, now: float) -> bool:
@@ -134,11 +135,13 @@ class Reps:
             left = min(ang(L_SH, L_EL, L_WR), flat(L_SH, L_EL, L_WR))
             right = min(ang(R_SH, R_EL, R_WR), flat(R_SH, R_EL, R_WR))
             self.last = {"elbowL": left, "elbowR": right}
-            if not self.down and min(left, right) > 150:
+            # "Extended" is 135, not a locked-out 150: arms hanging with a weight read 138-156 deg
+            # from a phone 2.5 m away (measured), so 150 left real reps unfinished.
+            if not self.down and min(left, right) > CURL_EXTENDED:
                 self.rest_t = time.time()
             if not self.down and max(left, right) < 55:
                 self.down, self.started = True, self.rest_t
-            elif self.down and min(left, right) > 150:
+            elif self.down and min(left, right) > CURL_EXTENDED:
                 self.down = False
                 return True, None
         elif self.exercise == "press":
