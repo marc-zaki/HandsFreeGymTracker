@@ -14,7 +14,7 @@ export type AppEvent =
     }
   | { type: 'voice'; cmd: VoiceCmd }
   | { type: 'voice:answer'; text: string; confidence: number }
-  | { type: 'gesture'; g: Gesture }
+  | { type: 'gesture'; g: Gesture; src?: string }
   | { type: 'hand'; x: number; y: number; shape?: string | null } // palm position, 0..1 in the camera frame
   | { type: 'distance'; m: number }
   | { type: 'pose:still' }
