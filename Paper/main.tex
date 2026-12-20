@@ -25,7 +25,7 @@ Project repository: \url{https://github.com/marc-zaki/HandsFreeGymTracker}}
 \maketitle
 
 \begin{abstract}
-Phones are a poor fit for the gym floor: hands are sweaty or holding a bar, and a screen is unreadable from the squat rack. We present the Hands-Free Gym Tracker, a phone application that is propped up and never touched. A progressive web app on the phone streams camera frames to a Python engine that tracks the skeleton with MediaPipe Pose, counts repetitions with angle-based state machines, flags form faults, classifies each repetition with the \$P point-cloud recognizer (DollarPy), recognises hand gestures and spoken commands, and identifies the user from their phone's Bluetooth Low Energy name. All parts communicate through a threaded TCP socket hub, and the interface changes its content according to distance, stillness, screen, identity and recognised movement. Because no recordings of real users exist yet, we evaluate the engine on a synthetic, ground-truth skeleton dataset with controlled noise and tempo. Without noise, all 34 functional checks pass and all four exercises are counted and classified without error. Counting stays exact for curl, press and push-up up to $\sigma=0.01$ of the frame width (about 5 px), while the squat counter loses 9--14\% of repetitions under noise. \$P classification falls from 100\% to 80\% and 50\% as noise grows. The socket hub adds a median of 0.37~ms per event and 2.0~ms per 30~KB frame. We then extend the system with offline speech recognition, YOLO object tracking (curls and presses count only while the training object is in view), \$1 action recognition, face identification, emotion- and gaze-aware interfaces, AR objects in Unity, and a per-user profile store. The extensions run end to end on an iPhone and a laptop and were examined with self-tests and small informal tests on real camera frames and speech, including live use on the phone. We report these tests, including where they failed. No participant data has been collected yet, so the within-subjects comparison of gesture and object control and the heuristic evaluation are presented as study plans without results.
+Phones are a poor fit for the gym floor: hands are sweaty or holding a bar, and a screen is unreadable from the squat rack. We present the Hands-Free Gym Tracker, a phone application that is propped up and never touched. A progressive web app on the phone streams camera frames to a Python engine that tracks the skeleton with MediaPipe Pose, counts repetitions with angle-based state machines, flags form faults, classifies each repetition with the \$P point-cloud recognizer (DollarPy), recognises hand gestures and spoken commands, and identifies the user from their phone's Bluetooth Low Energy name. All parts communicate through a threaded TCP socket hub, and the interface changes its content according to distance, stillness, screen, identity and recognised movement. We evaluate the engine on a synthetic, ground-truth skeleton dataset with controlled noise and tempo, and on 384 real gym videos of 16 people from a public dataset. Without noise, all 34 functional checks pass and all four exercises are counted and classified without error. Counting stays exact for curl, press and push-up up to $\sigma=0.01$ of the frame width (about 5 px), while the squat counter loses 9--14\% of repetitions under noise. \$P classification falls from 100\% to 80\% and 50\% as noise grows. The socket hub adds a median of 0.37~ms per event and 2.0~ms per 30~KB frame. On the real videos, MediaPipe's landmark jitter has a median of 0.005 of the frame width (about 2.4~px) and is at most 0.01 in 84\% of clips, within the range where synthetic counting is exact. Yet the counters disagree across camera views of the same set, and the squat fault detector flags 73\% of good-form clips, so the synthetic results overstate real accuracy. We then extend the system with offline speech recognition, YOLO object tracking (curls and presses count only while the training object is in view), \$1 action recognition, face identification, emotion- and gaze-aware interfaces, AR objects in Unity, and a per-user profile store. The extensions run end to end on an iPhone and a laptop and were examined with self-tests and small informal tests on real camera frames and speech, including live use on the phone. We report these tests, including where they failed. No participant data has been collected yet, so the within-subjects comparison of gesture and object control and the heuristic evaluation are presented as study plans without results.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -35,12 +35,12 @@ human--computer interaction, hands-free interaction, pose estimation, MediaPipe,
 \section{Introduction}
 Lifters who train without a coach typically use a phone to count repetitions, time rest and log weights, yet the gym context works against touch interaction: hands are occupied, chalked or sweaty, the user is often 2--3~m from the screen, and a distraction mid-lift is a safety risk. Most lifters also have no way to check their form.
 
-The Hands-Free Gym Tracker addresses this with three input channels that require no touch: body pose (repetitions, form, distance, stillness), hand gestures near the phone (point-and-hold, thumbs up/down, open palm) and voice commands. An interface design, a PACT analysis~\cite{benyon} and a survey instrument preceded the work reported here. This paper describes the working implementation and its evaluation on synthetic data, followed by multimodal and adaptive extensions. Our contributions are:
+The Hands-Free Gym Tracker addresses this with three input channels that require no touch: body pose (repetitions, form, distance, stillness), hand gestures near the phone (point-and-hold, thumbs up/down, open palm) and voice commands. An interface design, a PACT analysis~\cite{benyon} and a survey instrument preceded the work reported here. This paper describes the working implementation and its evaluation on synthetic and real data, followed by multimodal and adaptive extensions. Our contributions are:
 \begin{itemize}
 \item a two-part architecture (phone UI, laptop sensing engine) connected through a threaded TCP socket hub with one JSON event contract;
 \item rep counting with hysteresis state machines over 3D joint angles, live form-fault detection and \$P-based movement classification that detects when the user performs a different exercise from the one selected;
 \item context-aware content that switches layout, accepted inputs and feedback based on distance, stillness, identity and the current activity;
-\item a reproducible experimental evaluation on a synthetic skeleton dataset, including robustness to landmark noise and tempo, and measured communication latency;
+\item a reproducible evaluation on a synthetic skeleton dataset (robustness to landmark noise and tempo, communication latency) and on 384 real gym videos from a public dataset (landmark jitter, counting consistency across views, form-fault detection);
 \item multimodal and adaptive extensions: offline voice commands, YOLO object tracking and an object-in-hand rule for weighted exercises, combined Bluetooth and face login, emotion-adaptive feedback, a gaze heatmap stored per user, AR objects and a profile store, together with a candid account of which parts were measured and which were not.
 \end{itemize}
 
@@ -118,7 +118,9 @@ Gaze & Looked-at cell counted per screen into the profile heatmap \\
 
 \section{Dataset}
 \label{sec:dataset}
-No recordings of real users, and no labelled real-world repetitions, had been collected when this paper was written, and the planned user survey had not yet received responses. We therefore evaluate the engine on a \textbf{synthetic skeleton dataset} generated by the project's self-test (\texttt{engine/selftest.py}), which provides exact ground truth. The generator builds a 3D body from fixed segment lengths (shoulder half-width 0.20~m, torso 0.50~m, thigh and shin 0.42~m, upper arm 0.30~m, forearm 0.27~m) and projects it orthographically into a portrait $4{:}3$ frame, giving both MediaPipe-style image landmarks (normalised to the frame) and world landmarks (metres). Each repetition follows a smooth cosine profile from rest to a peak depth and back, followed by five rest frames, at 12~fps.
+We use two datasets. The first is a \textbf{synthetic skeleton dataset} generated by the project's self-test (\texttt{engine/selftest.py}), which provides exact ground truth. The generator builds a 3D body from fixed segment lengths (shoulder half-width 0.20~m, torso 0.50~m, thigh and shin 0.42~m, upper arm 0.30~m, forearm 0.27~m) and projects it orthographically into a portrait $4{:}3$ frame, giving both MediaPipe-style image landmarks (normalised to the frame) and world landmarks (metres). Each repetition follows a smooth cosine profile from rest to a peak depth and back, followed by five rest frames, at 12~fps.
+
+The second is a \textbf{public real-video dataset}~\cite{mendeleydata} (CC~BY~4.0): raw smartphone videos of 26 people exercising in a gym, each recorded from front, side and diagonal views and labelled by exercise and good or bad form. We used the first 16 subjects and the four exercises we support (bicep curl, shoulder press, squat, push-up): 384 clips, 96 per exercise, with a median length of 31~s and 187~min in total. We did not record our own users. Frames are sampled at 12~fps and resized to 480~px wide, as the phone streams them, and processed with the same MediaPipe Pose Landmarker (lite) model as the engine. The dataset has no repetition counts, so it supports jitter and consistency measurements but not counting accuracy.
 
 \begin{table}[t]
 \caption{Synthetic dataset used in the experiments}
@@ -141,16 +143,19 @@ Seed & 484 (all results reproducible) \\
 \end{tabular}
 \end{table}
 
-At the 480~px frame width the phone streams, $\sigma_i=0.01$ is about 5~px of jitter per landmark. These levels are chosen to span ``clean'' to ``clearly broken''; we have not yet measured MediaPipe's real jitter in a gym, so the mapping from noise level to real conditions is an open question (Section~\ref{sec:limits}).
+At the 480~px frame width the phone streams, $\sigma_i=0.01$ is about 5~px of jitter per landmark. The synthetic levels were chosen to span ``clean'' to ``clearly broken''; E6 measures where real videos fall on that scale.
 
 \section{Experiments}
-All experiments run the engine's own code (\texttt{pose.py}, \texttt{hub.py}) unchanged; only the camera and MediaPipe are replaced by the generator. Five experiments were run:
+In E1--E5 the engine's own code (\texttt{pose.py}, \texttt{hub.py}) runs unchanged; only the camera and MediaPipe are replaced by the generator. In E6--E8 real videos go through the same MediaPipe model and the engine's own counters. Eight experiments were run:
 \begin{enumerate}
 \item[E1] \textbf{Functional self-test:} 34 pass/fail checks covering counting, cross-counting, partial movements, faults, classification, all 12 ``Wrong move'' pairs and the rule that curls and presses need the bottle in view.
 \item[E2] \textbf{Counting robustness:} the 3{,}000-rep counting set; metric: counted/true reps for the selected exercise; plus idle false positives and fault detection.
 \item[E3] \textbf{Classification:} \$P with $k\in\{1,3,5\}$ recorded templates per class, tested on 20 reps per class at random tempo and depth, under three noise levels.
 \item[E4] \textbf{Gesture timing:} 50 trials of a held thumbs up for 3~s with palm jitter $\sigma\in\{0,\dots,0.04\}$, plus 50 trials of a thumbs-up-shaped hand moving across the frame.
 \item[E5] \textbf{Communication:} 2{,}000 events (pose$\to$phone) and 240 frames of 30~KB at 12~fps (phone$\to$pose) through \texttt{hub.py}, plus a 500-frame burst for throughput. Measured on loopback in a 4-core Linux virtual machine; Wi-Fi between phone and laptop is not included.
+\item[E6] \textbf{Real landmark jitter:} 384 clips; the noise of each landmark track is estimated from its second difference and compared with the synthetic levels $\sigma_i\in\{0.005,\dots,0.03\}$.
+\item[E7] \textbf{Counting on real videos:} the engine's counters on every clip; repetitions per exercise and view, clips with zero repetitions, and agreement between the three views of one set.
+\item[E8] \textbf{Fault detection:} squat faults per clip in videos labelled good versus bad form.
 \end{enumerate}
 
 \section{Results}
@@ -273,8 +278,58 @@ Frame 30~KB, burst & 500 & 35.4~ms & 53.5~ms & 0 \\
 \end{tabular}
 \end{table}
 
+\subsection{E6: Real landmark jitter}
+\label{sec:jitter}
+Table~\ref{tab:jitter} gives the noise of the landmark tracks on the 384 real clips. The estimator is the second difference of each track, $\hat\sigma=1.4826\,\mathrm{MAD}(x_{t+1}-2x_t+x_{t-1})/\sqrt{6}$, which recovers white noise of known level on synthetic tracks within about 10\% (checked at 0.005, 0.01, 0.02 and 0.03). Real motion adds to it (a smooth path with no noise reads 0.003), so the values are upper bounds, and MediaPipe's video mode already smooths the tracks, so they describe the landmarks the engine actually receives.
+
+\begin{table}[t]
+\caption{Real landmark jitter $\hat\sigma$ on 384 clips (fraction of the frame; pixels at 480~px width)}
+\label{tab:jitter}
+\centering\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Joint & Median & 90th pct. & Median (px) \\
+\midrule
+Shoulder & 0.0062 & 0.0140 & 3.0 \\
+Elbow & 0.0076 & 0.0199 & 3.6 \\
+Wrist & 0.0079 & 0.0228 & 3.8 \\
+Hip & 0.0040 & 0.0095 & 1.9 \\
+Knee & 0.0034 & 0.0104 & 1.6 \\
+Ankle & 0.0028 & 0.0101 & 1.3 \\
+\midrule
+All joints & 0.0050 & 0.0150 & 2.4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Per clip, the median joint noise is at most 0.005 in 48\% of clips, 0.01 in 84\%, 0.02 in 98\% and 0.03 in all of them. The elbows and wrists, which drive the curl and press counters, are the noisiest joints. So most real clips lie at or below $\sigma_i=0.01$, where curl, press and push-up counting was exact on synthetic data, and almost all lie below 0.02; only the noisiest few percent reach the level where the synthetic curl and push-up counts began to fail. Jitter was similar across views (median 0.0048 front, 0.0055 side, 0.0051 diagonal). MediaPipe found a body in 96.9\% of frames, and in fewer than 90\% of frames in 10\% of clips.
+
+\subsection{E7: Counting on real videos}
+The dataset has no repetition counts, so we cannot compute counting accuracy. If the counters were right, however, the three views of one set (same person, exercise and form) would give similar counts. Table~\ref{tab:real} shows that they rarely do: the share of the 32 sets per exercise on which all three views agree (maximum minus minimum at most 20\% of the maximum, or one repetition) is 34\% for curls, 19\% for presses and squats and 6\% for push-ups. Agreement is necessary but not sufficient for correct counting.
+
+\begin{table}[t]
+\caption{Repetitions counted per clip on real videos: mean (share of clips with zero repetitions), and sets on which all three views agree}
+\label{tab:real}
+\centering\footnotesize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Exercise & Front & Side & Diagonal & Agree \\
+\midrule
+Curl & 1.8 (59\%) & 2.6 (12\%) & 1.9 (41\%) & 34\% \\
+Press & 4.3 (41\%) & 1.9 (50\%) & 4.2 (19\%) & 19\% \\
+Squat & 9.6 (16\%) & 16.0 (0\%) & 10.3 (6\%) & 19\% \\
+Push-up & 1.3 (53\%) & 8.4 (19\%) & 7.2 (6\%) & 6\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Some of this follows from the design: the curl counter requires both elbows to bend together whereas the dataset's curls alternate arms, so 59\% of front-view curl clips count no repetition, and the push-up counter counts only a side-on plank, so 53\% of front-view clips count none. The squat counter counts 16.0 repetitions per side-view clip but 9.6 front and 10.3 diagonal. The counters were tuned on a synthetic skeleton, so they do not transfer to other viewpoints and exercise variants; landmark noise (E6) is not the main cause.
+
+\subsection{E8: Fault detection on good and bad form}
+The engine's only form faults are for the squat (depth and knees out); curl, press and push-up produce none, so every clip of those exercises is fault-free whatever its label. For squats, faults fire in 73\% of the 48 good-form clips (5.6 fault events per clip on average) and in 88\% of the 48 bad-form clips (7.0). The difference is not significant (one-sided Mann--Whitney $p=0.098$). The depth and knees-out thresholds, set on synthetic data, therefore flag most good squats and do not separate good from bad form on real videos.
+
 \subsection{Performance of the proposed system}
-In summary, on noise-free input the engine meets its specification exactly: correct counts for all four exercises, no counts from partial or one-sided movements, reliable faults, perfect classification and correct ``Wrong move'' detection. Up to about 5~px of landmark jitter, curl, press and push-up counting remains exact and gestures fire on time, while the squat detector and \$P classification are the first components to degrade. Communication is not a bottleneck: hub latency is two to three orders of magnitude below the 83~ms frame interval. The full pipeline runs end to end on an iPhone and a MacBook, with offline voice recognition (Section~\ref{sec:voice}) used live on the phone but not yet measured.
+In summary, on noise-free input the engine meets its specification exactly: correct counts for all four exercises, no counts from partial or one-sided movements, reliable faults, perfect classification and correct ``Wrong move'' detection. Up to about 5~px of landmark jitter, curl, press and push-up counting remains exact and gestures fire on time, while the squat detector and \$P classification are the first components to degrade. Communication is not a bottleneck: hub latency is two to three orders of magnitude below the 83~ms frame interval. The full pipeline runs end to end on an iPhone and a MacBook, with offline voice recognition (Section~\ref{sec:voice}) used live on the phone but not yet measured. On 384 real clips the landmark jitter is within the range where synthetic counting stays exact (E6), but counts disagree between camera views and squat faults do not separate good from bad form (E7, E8): the synthetic results overstate real-world accuracy.
 
 
 \section{Multimodal and Adaptive Extensions}
@@ -345,14 +400,14 @@ By our own reading, HE-04 was addressed by the face check and HE-02 partly by th
 
 \section{Limitations and Future Work}
 \label{sec:limits}
-The central limitation is the dataset. Synthetic skeletons are smooth, symmetric and use independent Gaussian noise; real MediaPipe output has correlated jitter, occlusion, varying lighting, mirrors and bystanders, and its 3D depth estimate is poorer than its image estimate. The noise levels in this paper are therefore a stress test, not a prediction of accuracy in a gym. Bluetooth login, distance estimation and gesture recognition from real hands were exercised while building the system but not measured. The curl threshold was tuned on the elbow angles of one user. The planned user survey has not yet been distributed.
+The synthetic dataset is smooth and symmetric and uses independent Gaussian noise, so its accuracy figures are a stress test, not a prediction of accuracy in a gym. The real videos (E6--E8) come from a public dataset, not from our own users: their camera placement and exercise variants differ from a phone propped at 2.5~m, they carry no repetition counts, so E7 measures consistency between views rather than accuracy, and E8 relies on the dataset's good and bad labels. We used 16 of its 26 subjects. Bluetooth login, distance estimation and gesture recognition from real hands were exercised while building the system but not measured. The curl threshold was tuned on the elbow angles of one user. The planned user survey has not yet been distributed.
 
 The extensions have weaker evidence still. No participant study and no heuristic ratings exist, so the comparison of gesture and object control is a plan. Voice recognition runs offline and was used live by one team member and on synthetic speech, but its error rates with several speakers and in gym noise were not measured; names in particular are misheard. YOLO's stock model did not reliably detect a clear bottle at 2.5~m, which is why the object rule accepts a sighting from the previous 8~s. The emotion model and the gaze cells were not compared with ground truth, and a single frame was mislabelled by the emotion model. Face identification was checked on a handful of frames, and its rejection of a wrong person only with synthetic encodings. The gaze heatmap is stored but does not yet change the interface, and the AR scene was not measured.
 
-The next steps are: (1) run the user study and the heuristic evaluation; (2) record and label real sets from several users at 1~m and 2.5~m to measure counting, fault and classification accuracy, and MediaPipe's real jitter; (3) fix the squat detector's fast-tempo misses and the push-up's over-counting at high noise, for example by smoothing angles over a few frames before the state machine; (4) train an object detector for the actual dumbbell or bottle; (5) measure voice error rates with several speakers, accents and gym noise, including Arabic numbers, and add the System Usability Scale~\cite{sus}; (6) use the gaze heatmap to adapt the layout.
+The next steps are: (1) run the user study and the heuristic evaluation; (2) label repetitions in the public videos and in recordings of our own users at 1~m and 2.5~m, to measure true counting, fault and classification accuracy; (3) retune the counters on real data: alternating curls, viewpoints other than front and side-on, the squat depth and knees-out thresholds, the squat's fast-tempo misses and the push-up's over-counting at high noise; (4) train an object detector for the actual dumbbell or bottle; (5) measure voice error rates with several speakers, accents and gym noise, including Arabic numbers, and add the System Usability Scale~\cite{sus}; (6) use the gaze heatmap to adapt the layout.
 
 \section{Conclusion}
-We built a touch-free gym assistant that counts repetitions, detects form faults, classifies movements with \$P, listens for spoken commands, identifies users over Bluetooth and by face, and adapts its content to context, with all parts connected through a threaded socket hub. On a controlled synthetic dataset the logic is exact without noise and robust to moderate noise for three of four exercises, and the socket layer adds negligible latency. The experiments point to the components that must improve before testing with real lifters: the squat detector, noise-sensitive angle thresholds, and \$P classification of similar arm movements. The extensions run end to end, but their accuracy with real users is not yet known: the user study and heuristic evaluation are still to be done, and the object, emotion and gaze components showed clear limits in our informal checks.
+We built a touch-free gym assistant that counts repetitions, detects form faults, classifies movements with \$P, listens for spoken commands, identifies users over Bluetooth and by face, and adapts its content to context, with all parts connected through a threaded socket hub. On a controlled synthetic dataset the logic is exact without noise and robust to moderate noise for three of four exercises, and the socket layer adds negligible latency. On 384 real gym videos, MediaPipe's landmark jitter lies in the range where that counting stays exact, but the counters disagree across camera views and the squat fault detector does not separate good from bad form, so the thresholds must be retuned on real data before testing with real lifters. The weakest components remain the squat detector and \$P classification of similar arm movements. The extensions run end to end, but their accuracy with real users is not yet known: the user study and heuristic evaluation are still to be done, and the object, emotion and gaze components showed clear limits in our informal checks.
 
 \begin{thebibliography}{00}
 \bibitem{mediapipe} C. Lugaresi \emph{et al.}, ``MediaPipe: A framework for building perception pipelines,'' arXiv:1906.08172, 2019.
@@ -368,6 +423,7 @@ We built a touch-free gym assistant that counts repetitions, detects form faults
 \bibitem{dlib} D. E. King, ``Dlib-ml: A machine learning toolkit,'' \emph{J. Mach. Learn. Res.}, vol. 10, pp. 1755--1758, 2009.
 \bibitem{deepface} S. I. Serengil and A. Ozpinar, ``LightFace: A hybrid deep face recognition framework,'' in \emph{Proc. Innovations in Intelligent Systems and Applications Conf. (ASYU)}, 2020, pp. 23--27.
 \bibitem{vosk} Alpha Cephei, ``Vosk speech recognition toolkit,'' \url{https://alphacephei.com/vosk/}, accessed Dec. 2026.
+\bibitem{mendeleydata} D. S. Prashanth, P. Kamath, R. Bhandary, S. A. Pai, P. P. N., A. P., and A. Mashetty, ``A multi-view raw video dataset of seven fitness exercises with good/bad form labels,'' Mendeley Data, V3, 2026, doi:10.17632/kgbb3yn47p.3.
 \end{thebibliography}
 
 \end{document}
