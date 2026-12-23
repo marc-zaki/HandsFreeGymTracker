@@ -1,10 +1,10 @@
 evaluator,id,severity
-Marc,HE-01,2
-Marc,HE-02,1
-Marc,HE-03,2
+Marc,HE-01,1
+Marc,HE-02,4
+Marc,HE-03,4
 Marc,HE-04,1
-Marc,HE-05,2
-Marc,HE-06,3
+Marc,HE-05,4
+Marc,HE-06,2
 Muhammad,HE-01,3
 Muhammad,HE-02,4
 Muhammad,HE-03,2
