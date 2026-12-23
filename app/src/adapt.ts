@@ -139,16 +139,21 @@ export const onEmotion = (label: Emotion) => {
 //   - live: a dashed box sits on the cell looked at most in the last ~3 s (the last 30 gaze events)
 //   - heatmap: key 7 on the remote shows this screen's counts (saved profile + this session) as a grid
 //   - adaptive layout: if a user's saved heatmap for a screen is mostly in the top half, that
-//     screen's controls move up to where they look (body class `looks-top`, see styles.css)
+//     screen's controls move up to where they look (body class `looks-top`, see styles.css); it then
+//     follows the last ~3 s live: up at 70% of looks in the top half, back down at 30%
 const COLS = 3
 const ROWS = 4
 const RECENT = 30
 const TOP_SHARE = 0.6 // share of looks in the top two rows that counts as "looks at the top"
 const MIN_LOOKS = 20 // fewer saved looks than this: not enough to adapt, keep the default layout
+// Live switch over the last RECENT looks (~3 s), with hysteresis so the layout does not flicker.
+const LIVE_UP = 0.7
+const LIVE_DOWN = 0.3
 
 let session: Record<string, number[]> = {} // this session's counts per screen (the engine saves them too)
 let recent: number[] = []
 let heatOn = false
+let liveTop: boolean | null = null // null: no live verdict yet on this screen, use the saved history
 
 const counts = (screen: string) => {
   const saved = memory.heatmap[screen] ?? []
@@ -156,7 +161,7 @@ const counts = (screen: string) => {
   return Array.from({ length: COLS * ROWS }, (_, i) => (saved[i] ?? 0) + (now[i] ?? 0))
 }
 
-// Saved history only, so the layout does not jump around while the user is looking at it.
+// From saved history: where the layout starts when a screen opens.
 export const looksTop = (screen: string) => {
   const c = memory.heatmap[screen] ?? []
   const total = c.reduce((a, b) => a + b, 0)
@@ -164,7 +169,7 @@ export const looksTop = (screen: string) => {
   return total >= MIN_LOOKS && top / total >= TOP_SHARE
 }
 
-const applyLayout = () => document.body.classList.toggle('looks-top', looksTop(screenNow))
+const applyLayout = () => document.body.classList.toggle('looks-top', liveTop ?? looksTop(screenNow))
 
 const place = (el: HTMLElement, cell: number) => {
   el.style.left = `${((cell % COLS) / COLS) * 100}%`
@@ -202,6 +207,12 @@ export const onGaze = (cell: number) => {
   if (!Number.isInteger(cell) || cell < 0 || cell >= COLS * ROWS) return
   ;(session[screenNow] ??= Array(COLS * ROWS).fill(0))[cell]++
   recent = [...recent, cell].slice(-RECENT)
+  if (recent.length === RECENT) {
+    const share = recent.filter((c) => c < 2 * COLS).length / RECENT
+    if (share >= LIVE_UP) liveTop = true
+    else if (share <= LIVE_DOWN) liveTop = false
+    applyLayout()
+  }
   drawBox()
   if (heatOn) drawHeat()
 }
@@ -214,6 +225,7 @@ export const toggleHeat = () => {
 // New screen: main.ts replaces the frame's children right after this, so redraw once it has.
 const onScreen = () => {
   recent = []
+  liveTop = null
   applyLayout()
   queueMicrotask(drawHeat)
 }
