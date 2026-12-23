@@ -26,6 +26,8 @@ let waiting: (() => void)[] = []
 export const initAdapt = () =>
   on((e) => {
     if (e.type === 'emotion') return onEmotion(e.label)
+    if (e.type === 'gaze') return onGaze(e.cell)
+    if (e.type === 'heatmap') return toggleHeat()
     if (e.type !== 'profile:loaded') return
     memory.loaded = true
     memory.returning = e.returning
@@ -34,6 +36,7 @@ export const initAdapt = () =>
     memory.totalSets = e.totalSets
     memory.totalReps = e.totalReps
     memory.heatmap = e.heatmap
+    applyLayout()
     if (e.height) profile.height = e.height
     if (e.weight) profile.weight = e.weight
     if (e.lastExercise) profile.exercise = e.lastExercise // the picker opens on it
@@ -50,6 +53,8 @@ export const forgetProfile = () => {
   memory.totalSets = 0
   memory.totalReps = 0
   memory.heatmap = {}
+  session = {}
+  applyLayout()
   profile.calm = false
   profile.restTotal = 0
 }
@@ -108,6 +113,7 @@ let screenNow = ''
 
 export const setAdaptScreen = (id: string) => {
   screenNow = id
+  onScreen()
 }
 
 export const onEmotion = (label: Emotion) => {
@@ -125,4 +131,89 @@ export const onEmotion = (label: Emotion) => {
   lastMood = label
   moodAt = Date.now()
   toast(m.text, m.tone)
+}
+
+// ---------- gaze (Susanna) ----------
+// engine/gaze.py sends `gaze {cell}` (cell = row*3 + col on a 3 x 4 grid over the screen).
+// Three things use it:
+//   - live: a dashed box sits on the cell looked at most in the last ~3 s (the last 30 gaze events)
+//   - heatmap: key 7 on the remote shows this screen's counts (saved profile + this session) as a grid
+//   - adaptive layout: if a user's saved heatmap for a screen is mostly in the top half, that
+//     screen's controls move up to where they look (body class `looks-top`, see styles.css)
+const COLS = 3
+const ROWS = 4
+const RECENT = 30
+const TOP_SHARE = 0.6 // share of looks in the top two rows that counts as "looks at the top"
+const MIN_LOOKS = 20 // fewer saved looks than this: not enough to adapt, keep the default layout
+
+let session: Record<string, number[]> = {} // this session's counts per screen (the engine saves them too)
+let recent: number[] = []
+let heatOn = false
+
+const counts = (screen: string) => {
+  const saved = memory.heatmap[screen] ?? []
+  const now = session[screen] ?? []
+  return Array.from({ length: COLS * ROWS }, (_, i) => (saved[i] ?? 0) + (now[i] ?? 0))
+}
+
+// Saved history only, so the layout does not jump around while the user is looking at it.
+export const looksTop = (screen: string) => {
+  const c = memory.heatmap[screen] ?? []
+  const total = c.reduce((a, b) => a + b, 0)
+  const top = c.slice(0, 2 * COLS).reduce((a, b) => a + b, 0)
+  return total >= MIN_LOOKS && top / total >= TOP_SHARE
+}
+
+const applyLayout = () => document.body.classList.toggle('looks-top', looksTop(screenNow))
+
+const place = (el: HTMLElement, cell: number) => {
+  el.style.left = `${((cell % COLS) / COLS) * 100}%`
+  el.style.top = `${(Math.floor(cell / COLS) / ROWS) * 100}%`
+}
+
+const drawBox = () => {
+  frame().querySelector('.gazebox')?.remove()
+  if (!recent.length || screenNow === '04') return // nothing extra on screen during a set
+  const tally = new Map<number, number>()
+  recent.forEach((c) => tally.set(c, (tally.get(c) ?? 0) + 1))
+  const [cell] = [...tally].sort((a, b) => b[1] - a[1])[0]
+  const box = h('div', 'gazebox')
+  box.setAttribute('aria-hidden', 'true')
+  place(box, cell)
+  frame().append(box)
+}
+
+const drawHeat = () => {
+  frame().querySelector('.heat')?.remove()
+  if (!heatOn) return
+  const c = counts(screenNow)
+  const max = Math.max(1, ...c)
+  const grid = h('div', 'heat')
+  grid.setAttribute('aria-label', 'Gaze heatmap')
+  c.forEach((n) => {
+    const cell = h('span', 'heat-cell', n ? String(n) : '')
+    cell.style.setProperty('--a', String(n / max))
+    grid.append(cell)
+  })
+  frame().append(grid)
+}
+
+export const onGaze = (cell: number) => {
+  if (!Number.isInteger(cell) || cell < 0 || cell >= COLS * ROWS) return
+  ;(session[screenNow] ??= Array(COLS * ROWS).fill(0))[cell]++
+  recent = [...recent, cell].slice(-RECENT)
+  drawBox()
+  if (heatOn) drawHeat()
+}
+
+export const toggleHeat = () => {
+  heatOn = !heatOn
+  drawHeat()
+}
+
+// New screen: main.ts replaces the frame's children right after this, so redraw once it has.
+const onScreen = () => {
+  recent = []
+  applyLayout()
+  queueMicrotask(drawHeat)
 }

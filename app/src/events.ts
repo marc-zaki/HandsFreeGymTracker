@@ -27,6 +27,7 @@ export type AppEvent =
   | { type: 'face:id'; name: string; confidence: number } // name 'unknown' if no match (Shahd)
   | { type: 'emotion'; label: Emotion; score: number } // (Shahd)
   | { type: 'gaze'; x: number; y: number; cell: number } // x,y 0..1; cell = row*3 + col on a 3x4 grid (Susanna)
+  | { type: 'heatmap' } // show/hide the gaze heatmap (Mac remote key 7)
   | { type: 'object'; label: string; x: number; y: number; w: number; h: number; id: number } // YOLO (Muhammad)
   | { type: 'action'; source: 'object' | 'skeleton'; move: string; score: number } // $1 / DollarPy (Muhammad)
   | ({ type: 'profile:loaded' } & ProfileLoaded) // (Marc)

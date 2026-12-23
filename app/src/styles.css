@@ -749,3 +749,38 @@ kbd {
 .facecheck { display: inline-flex; align-items: center; gap: 10px; margin: 4px 0 18px; font-size: 30px; color: var(--muted); }
 .facecheck.is-match { color: var(--green); }
 .facecheck.is-mismatch { color: var(--amber); }
+
+/* ---------- gaze (Susanna) ---------- */
+.gazebox {
+  position: absolute;
+  width: calc(100% / 3);
+  height: 25%;
+  z-index: 11;
+  border: 3px dashed var(--cyan);
+  border-radius: 18px;
+  pointer-events: none;
+  transition: left 300ms var(--ease-out), top 300ms var(--ease-out);
+}
+.heat {
+  position: absolute;
+  inset: 0;
+  z-index: 13;
+  display: grid;
+  grid-template: repeat(4, 1fr) / repeat(3, 1fr);
+  pointer-events: none;
+}
+.heat-cell {
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--red) calc(var(--a) * 70%), transparent);
+  outline: 1px solid rgb(255 255 255 / 0.12);
+}
+/* Adaptive layout: this user mostly looks at the top of the pick screen, so the arrows and the
+   thumbs-up pill move up under the title and the cards go below them. */
+.looks-top .pick .topbar { order: 0; }
+.looks-top .pick .navrow { order: 1; }
+.looks-top .pick .pills { order: 2; margin-top: 0; margin-bottom: 18px; }
+.looks-top .pick .carousel { order: 3; }

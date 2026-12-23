@@ -54,6 +54,8 @@ const keys: [string, string, string, AppEvent][] = [
   ['Phase IV', 'e', 'Emotion: happy', { type: 'emotion', label: 'happy', score: 0.9 }],
   ['Phase IV', 't', 'Emotion: sad', { type: 'emotion', label: 'sad', score: 0.8 }],
   ['Phase IV', '5', 'Emotion: angry', { type: 'emotion', label: 'angry', score: 0.8 }],
+  ['Phase IV', '7', 'Gaze heatmap on/off', { type: 'heatmap' }],
+  ['Phase IV', '8', 'Gaze: top middle', { type: 'gaze', x: 0.5, y: 0.1, cell: 1 }],
 ]
 
 const keyLabel = (k: string) => ({ ' ': 'Space', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' })[k] ?? k.toUpperCase()
